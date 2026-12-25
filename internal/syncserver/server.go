@@ -91,6 +91,9 @@ func (s *Store) Handler() http.Handler {
 	mux.HandleFunc("/v1/sync/commit", s.commit)
 	mux.HandleFunc("/v1/sync/download", s.download)
 	mux.HandleFunc("/v1/sync/latest", s.latestVersion)
+	mux.HandleFunc("/v1/sync/history", s.history)
+	mux.HandleFunc("/v1/sync/version", s.version)
+	mux.HandleFunc("/v1/sync/rollback", s.rollback)
 	return mux
 }
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -231,4 +234,84 @@ func (s *Store) latestVersion(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	v := s.latest[space]
 	json.NewEncoder(w).Encode(map[string]any{"version": v})
+}
+
+func (s *Store) history(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	space := r.URL.Query().Get("space")
+	user := r.Header.Get("X-User")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.canAccess(space, user) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	out := s.versions[space]
+	if out == nil {
+		out = []Version{}
+	}
+	json.NewEncoder(w).Encode(out)
+}
+func (s *Store) version(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	space, id := r.URL.Query().Get("space"), r.URL.Query().Get("id")
+	user := r.Header.Get("X-User")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.canAccess(space, user) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	for _, v := range s.versions[space] {
+		if v.ID == id {
+			json.NewEncoder(w).Encode(v)
+			return
+		}
+	}
+	http.Error(w, "not found", 404)
+}
+
+type rollbackRequest struct{ Space, Version, Device string }
+
+func (s *Store) rollback(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	var in rollbackRequest
+	if !decode(w, r, &in) {
+		return
+	}
+	user := r.Header.Get("X-User")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.canAccess(in.Space, user) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	var target *Version
+	for i := range s.versions[in.Space] {
+		if s.versions[in.Space][i].ID == in.Version {
+			target = &s.versions[in.Space][i]
+			break
+		}
+	}
+	if target == nil {
+		http.Error(w, "version not found", 404)
+		return
+	}
+	v := Version{ID: time.Now().UTC().Format("20060102T150405.000000000Z"), Space: in.Space, Device: in.Device, Base: map[string]string{}, Files: target.Files, CreatedAt: time.Now().UTC()}
+	for _, f := range target.Files {
+		v.Base[f.Path] = f.Hash
+	}
+	s.versions[in.Space] = append(s.versions[in.Space], v)
+	s.latest[in.Space] = v
+	s.persist()
+	json.NewEncoder(w).Encode(map[string]any{"ok": true, "version": v})
 }
