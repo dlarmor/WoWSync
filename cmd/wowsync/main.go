@@ -57,6 +57,8 @@ func main() {
 		deleteSync(os.Args[2:])
 	case "audit":
 		auditLog(os.Args[2:])
+	case "macro":
+		macroCmd(os.Args[2:])
 	case "watch":
 		watch(os.Args[2:])
 	default:
@@ -288,6 +290,104 @@ func auditLog(args []string) {
 	}
 	out, _ := json.MarshalIndent(entries, "", "  ")
 	fmt.Println(string(out))
+}
+
+func macroCmd(args []string) {
+	if len(args) == 0 {
+		fatal(fmt.Errorf("macro subcommand required: list|set|profile-save|profile-switch|preview"))
+	}
+	sub := args[0]
+	f := flag.NewFlagSet("macro "+sub, flag.ExitOnError)
+	root := f.String("root", "", "WoW root")
+	fileRel := f.String("file", "", "relative macros-cache.txt path")
+	name := f.String("name", "", "macro name")
+	icon := f.String("icon", "INV_MISC_QUESTIONMARK", "macro icon")
+	body := f.String("body", "", "macro body")
+	profile := f.String("profile", "", "macro profile name")
+	remoteFile := f.String("remote", "", "remote macros-cache.txt path for preview")
+	f.Parse(args[1:])
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	if c.Root == "" {
+		fatal(fmt.Errorf("configure root first"))
+	}
+	inv, e := scanner.Scan(c.Root)
+	_ = inv
+	macros, e := macro.Scan(c.Root)
+	if e != nil {
+		fatal(e)
+	}
+	findFile := func(rel string) (macro.File, bool) {
+		for _, m := range macros.Files {
+			if filepath.ToSlash(m.Path) == filepath.ToSlash(rel) {
+				return m, true
+			}
+		}
+		return macro.File{}, false
+	}
+	switch sub {
+	case "list":
+		out, _ := json.MarshalIndent(macros.Files, "", "  ")
+		fmt.Println(string(out))
+	case "set":
+		mf, ok := findFile(*fileRel)
+		if !ok {
+			fatal(fmt.Errorf("macro file not found: %s", *fileRel))
+		}
+		raw, e := macro.Read(c.Root, mf)
+		if e != nil {
+			fatal(e)
+		}
+		updated, e := macro.UpsertMacro(string(raw), macro.MacroEntry{Name: *name, Icon: *icon, Body: *body})
+		if e != nil {
+			fatal(e)
+		}
+		if e := macro.Write(c.Root, mf, []byte(updated)); e != nil {
+			fatal(e)
+		}
+		fmt.Println("updated", mf.Path)
+	case "profile-save":
+		mf, ok := findFile(*fileRel)
+		if !ok {
+			fatal(fmt.Errorf("macro file not found: %s", *fileRel))
+		}
+		if e := macro.SaveProfile(c.Root, mf, *profile); e != nil {
+			fatal(e)
+		}
+		fmt.Println("saved profile", *profile, "scope="+string(mf.Scope))
+	case "profile-switch":
+		mf, ok := findFile(*fileRel)
+		if !ok {
+			fatal(fmt.Errorf("macro file not found: %s", *fileRel))
+		}
+		if e := macro.SwitchProfile(c.Root, mf, *profile); e != nil {
+			fatal(e)
+		}
+		fmt.Println("switched profile", *profile)
+	case "preview":
+		mf, ok := findFile(*fileRel)
+		if !ok {
+			fatal(fmt.Errorf("macro file not found: %s", *fileRel))
+		}
+		loc, e := macro.Read(c.Root, mf)
+		if e != nil {
+			fatal(e)
+		}
+		rem, e := os.ReadFile(*remoteFile)
+		if e != nil {
+			fatal(e)
+		}
+		diff, e := macro.PreviewMacros(string(loc), string(rem))
+		if e != nil {
+			fatal(e)
+		}
+		out, _ := json.MarshalIndent(diff, "", "  ")
+		fmt.Println(string(out))
+	default:
+		fatal(fmt.Errorf("unknown macro subcommand %q", sub))
+	}
 }
 
 func watch(args []string) {
