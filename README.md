@@ -54,3 +54,15 @@ The client currently performs an immediate upload/download. It does not yet prov
 ## Scope and limitations
 
 The current service uses JSON persistence and a simple token model. It does not yet provide production account registration, TLS termination, object storage, a full desktop GUI, automatic updates, or complete field-level merging for every plugin. OneWoW and SavedInstances have explicit path-resolution rules, while unsupported plugins remain file-oriented. Test with a copy of a WoW directory before using real data.
+
+### TLS deployment
+
+For a direct TLS listener, provide both certificate and private key. The HTTP mode remains the default for local development.
+
+```sh
+./bin/wowsync-server --addr :8443 --data ./wowsync-data.json \
+  --token "$WOWSYNC_TOKEN" --tls-cert /etc/wowsync/server.crt \
+  --tls-key /etc/wowsync/server.key
+```
+
+The certificate and key must be supplied together. Keep the private key outside the repository and use a reverse proxy or managed certificate service for production deployments.
