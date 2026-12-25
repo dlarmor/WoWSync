@@ -1,0 +1,18 @@
+package syncserver
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestUIHasManagementActions(t *testing.T) {
+	r := httptest.NewRecorder()
+	NewStore().ui(r, httptest.NewRequest("GET", "/ui", nil))
+	b := r.Body.String()
+	for _, want := range []string{"/v1/sync/history", "/v1/sync/rollback", "X-API-Key"} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+}
