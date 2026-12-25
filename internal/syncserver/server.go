@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"github.com/dlarmor/WoWSync/internal/model"
 	"github.com/dlarmor/WoWSync/internal/plan"
+	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -149,12 +151,23 @@ func (s *Store) Handler() http.Handler {
 	mux.HandleFunc("/v1/sync/version", s.version)
 	mux.HandleFunc("/v1/sync/rollback", s.rollback)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		mux.ServeHTTP(w, r)
+		rw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		mux.ServeHTTP(rw, r)
+		log.Printf(`{"method":%q,"path":%q,"status":%d,"duration_ms":%s}`, r.Method, r.URL.Path, rw.status, strconv.FormatInt(time.Since(start).Milliseconds(), 10))
 	})
 }
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int)        { w.status = code; w.ResponseWriter.WriteHeader(code) }
+func (w *statusWriter) Write(b []byte) (int, error) { return w.ResponseWriter.Write(b) }
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
