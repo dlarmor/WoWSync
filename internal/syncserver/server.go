@@ -11,7 +11,6 @@ import (
 	"github.com/dlarmor/WoWSync/internal/plan"
 	"log"
 	"net/http"
-	"os"
 	"regexp"
 	"strconv"
 	"sync"
@@ -52,18 +51,18 @@ type Store struct {
 	Spaces   map[string]Space  `json:"spaces"`
 	Tokens   map[string]string `json:"tokens"`
 	sem      chan struct{}     `json:"-"`
+	backend  Persistence       `json:"-"`
 }
 
 func NewStore() *Store {
-	return &Store{versions: map[string][]Version{}, latest: map[string]Version{}, Users: map[string]User{}, Spaces: map[string]Space{}, Tokens: map[string]string{}, sem: make(chan struct{}, 64)}
+	return &Store{versions: map[string][]Version{}, latest: map[string]Version{}, Users: map[string]User{}, Spaces: map[string]Space{}, Tokens: map[string]string{}, sem: make(chan struct{}, 64), backend: MemoryPersistence{}}
 }
 func NewPersistentStore(path, token string) *Store {
 	s := NewStore()
 	s.Path = path
 	s.Token = token
-	if b, e := os.ReadFile(path); e == nil {
-		_ = json.Unmarshal(b, s)
-	}
+	s.backend = JSONPersistence{Path: path}
+	_ = s.backend.Load(s)
 	if s.versions == nil {
 		s.versions = map[string][]Version{}
 	}
@@ -86,10 +85,8 @@ func (s *Store) persist() {
 	if s.Path == "" {
 		return
 	}
-	b, _ := json.Marshal(s)
-	tmp := s.Path + ".tmp"
-	if os.WriteFile(tmp, b, 0600) == nil {
-		_ = os.Rename(tmp, s.Path)
+	if s.backend != nil {
+		_ = s.backend.Save(s)
 	}
 }
 func (s *Store) authorized(r *http.Request) bool {

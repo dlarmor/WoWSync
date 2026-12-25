@@ -10,12 +10,17 @@ import (
 )
 
 // Apply writes a downloaded version below root after creating a recoverable snapshot.
-func Apply(root string, v Version) (string, error) {
+func Apply(root string, v Version) (string, error) { return ApplyWithDeletes(root, v, false) }
+
+// ApplyWithDeletes applies a version and, when confirmed, removes only managed WoW files absent from it.
+func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error) {
 	snap, err := snapshotTree(root)
 	if err != nil {
 		return "", err
 	}
+	desired := make(map[string]bool, len(v.Files))
 	for _, f := range v.Files {
+		desired[filepath.Clean(filepath.FromSlash(f.Path))] = true
 		rel := filepath.Clean(filepath.FromSlash(f.Path))
 		if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
 			return snap, fmt.Errorf("unsafe path %q", f.Path)
@@ -32,7 +37,42 @@ func Apply(root string, v Version) (string, error) {
 			return snap, err
 		}
 	}
+	if deleteMissing {
+		if err := deleteManagedMissing(root, desired); err != nil {
+			return snap, err
+		}
+	}
 	return snap, nil
+}
+
+func deleteManagedMissing(root string, desired map[string]bool) error {
+	return filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			if p == filepath.Join(root, ".wowsync-snapshots") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, e := filepath.Rel(root, p)
+		if e != nil {
+			return e
+		}
+		rel = filepath.Clean(rel)
+		if !strings.HasPrefix(filepath.ToSlash(rel), "WTF/") {
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(rel))
+		if ext != ".lua" && ext != ".txt" {
+			return nil
+		}
+		if desired[rel] {
+			return nil
+		}
+		return os.Remove(p)
+	})
 }
 
 func snapshotTree(root string) (string, error) {
