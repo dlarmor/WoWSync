@@ -12,7 +12,9 @@ go build -o bin/wowsync ./cmd/wowsync
 go build -o bin/wowsync-server ./cmd/wowsync-server
 ```
 
-The same commands are available through `make test` and `make build`.
+The same commands are available through `make test` and `make build`. Cross-compiled binaries can be built with `make build-all`. The outputs are placed under `bin/linux-amd64`, `bin/darwin-amd64`, and `bin/windows-amd64`. The Windows client and server have an `.exe` suffix.
+
+Supported build targets are macOS Intel (`darwin/amd64`), Linux Intel (`linux/amd64`), and Windows Intel (`windows/amd64`). Building for Apple Silicon or ARM requires an explicit Go command such as `GOOS=darwin GOARCH=arm64 go build ./cmd/wowsync`.
 
 ## Run the local service
 
