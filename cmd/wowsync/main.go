@@ -10,12 +10,16 @@ import (
 	"github.com/dlarmor/WoWSync/internal/model"
 	"github.com/dlarmor/WoWSync/internal/scanner"
 	"github.com/dlarmor/WoWSync/internal/syncserver"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
+
+var version = "dev"
 
 type config struct{ Server, Token, Space, Device, Root string }
 
@@ -61,6 +65,14 @@ func main() {
 		macroCmd(os.Args[2:])
 	case "flush":
 		flushQueue(os.Args[2:])
+	case "verify-wow":
+		verifyWoW(os.Args[2:])
+	case "doctor":
+		doctor(os.Args[2:])
+	case "update-check":
+		updateCheck(os.Args[2:])
+	case "version":
+		fmt.Println(version)
 	case "watch":
 		watch(os.Args[2:])
 	default:
@@ -456,4 +468,113 @@ func watch(args []string) {
 	for range t.C {
 		run()
 	}
+}
+
+func verifyWoW(args []string) {
+	f := flag.NewFlagSet("verify-wow", flag.ExitOnError)
+	root := f.String("root", "", "WoW _retail_ root")
+	f.Parse(args)
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	if c.Root == "" {
+		fatal(fmt.Errorf("root required"))
+	}
+	wtf := filepath.Join(c.Root, "WTF", "Account")
+	info, err := os.Stat(wtf)
+	if err != nil || !info.IsDir() {
+		fatal(fmt.Errorf("invalid WoW root %q: missing WTF/Account directory", c.Root))
+	}
+	inv, err := scanner.Scan(c.Root)
+	if err != nil {
+		fatal(err)
+	}
+	macros, _ := macro.Scan(c.Root)
+	out, _ := json.MarshalIndent(map[string]any{
+		"ok":         true,
+		"root":       c.Root,
+		"wtfAccount": wtf,
+		"svFiles":    len(inv.Files),
+		"macroFiles": len(macros.Files),
+	}, "", "  ")
+	fmt.Println(string(out))
+}
+
+func doctor(args []string) {
+	c := load()
+	report := map[string]any{
+		"version": version,
+		"os":      runtime.GOOS,
+		"arch":    runtime.GOARCH,
+		"config":  cfgPath(),
+		"server":  c.Server,
+		"space":   c.Space,
+		"device":  c.Device,
+		"root":    c.Root,
+	}
+	if c.Server != "" {
+		start := time.Now()
+		resp, err := (&http.Client{Timeout: 5 * time.Second}).Get(strings.TrimRight(c.Server, "/") + "/healthz")
+		if err != nil {
+			report["serverHealth"] = "error: " + err.Error()
+		} else {
+			resp.Body.Close()
+			report["serverHealth"] = fmt.Sprintf("status=%d latency_ms=%d", resp.StatusCode, time.Since(start).Milliseconds())
+		}
+	}
+	if c.Root != "" {
+		if items, err := (syncserver.OfflineQueue{Root: c.Root}).List(); err == nil {
+			report["offlineQueued"] = len(items)
+		}
+		if entries, err := syncserver.ReadAudit(c.Root); err == nil {
+			report["auditEntries"] = len(entries)
+		}
+	}
+	out, _ := json.MarshalIndent(report, "", "  ")
+	fmt.Println(string(out))
+}
+
+func updateCheck(args []string) {
+	f := flag.NewFlagSet("update-check", flag.ExitOnError)
+	manifest := f.String("manifest", "", "release manifest URL or local JSON path")
+	f.Parse(args)
+	if *manifest == "" {
+		fatal(fmt.Errorf("--manifest required"))
+	}
+	var raw []byte
+	var err error
+	if strings.HasPrefix(*manifest, "http://") || strings.HasPrefix(*manifest, "https://") {
+		resp, rerr := (&http.Client{Timeout: 10 * time.Second}).Get(*manifest)
+		if rerr != nil {
+			fatal(rerr)
+		}
+		defer resp.Body.Close()
+		var buf [64 * 1024]byte
+		n, _ := resp.Body.Read(buf[:])
+		raw = buf[:n]
+	} else {
+		raw, err = os.ReadFile(*manifest)
+		if err != nil {
+			fatal(err)
+		}
+	}
+	var m struct {
+		Version string            `json:"version"`
+		URL     string            `json:"url"`
+		SHA256  map[string]string `json:"sha256"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		fatal(err)
+	}
+	platform := runtime.GOOS + "-" + runtime.GOARCH
+	out, _ := json.MarshalIndent(map[string]any{
+		"current":   version,
+		"latest":    m.Version,
+		"hasUpdate": m.Version != "" && m.Version != version,
+		"platform":  platform,
+		"sha256":    m.SHA256[platform],
+		"url":       m.URL,
+	}, "", "  ")
+	fmt.Println(string(out))
 }

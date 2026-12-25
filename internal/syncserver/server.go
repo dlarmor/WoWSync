@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,6 +60,8 @@ type Store struct {
 	Devices      map[string]Device      `json:"devices,omitempty"`
 	Invites      map[string]Invite      `json:"invites,omitempty"`
 	Chunks       map[string]string      `json:"chunks,omitempty"`
+	reqCount     atomic.Int64           `json:"-"`
+	errCount     atomic.Int64           `json:"-"`
 	sem          chan struct{}          `json:"-"`
 	backend      Persistence            `json:"-"`
 }
@@ -153,6 +156,7 @@ func hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToS
 func (s *Store) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200); w.Write([]byte("ok")) })
+	mux.HandleFunc("/metrics", s.metricsHandler)
 	mux.HandleFunc("/ui", s.ui)
 	mux.HandleFunc("/v1/auth/register", s.register)
 	mux.HandleFunc("/v1/auth/login", s.loginHandler)
@@ -191,8 +195,33 @@ func (s *Store) Handler() http.Handler {
 			return
 		}
 		http.TimeoutHandler(mux, 30*time.Second, "request timeout").ServeHTTP(rw, r)
+		s.reqCount.Add(1)
+		if rw.status >= 500 {
+			s.errCount.Add(1)
+		}
 		log.Printf(`{"method":%q,"path":%q,"status":%d,"duration_ms":%s}`, r.Method, r.URL.Path, rw.status, strconv.FormatInt(time.Since(start).Milliseconds(), 10))
 	})
+}
+
+func (s *Store) metricsHandler(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	spaces := len(s.Spaces)
+	versions := 0
+	for _, vs := range s.versions {
+		versions += len(vs)
+	}
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	_, _ = w.Write([]byte(
+		"# TYPE wowsync_requests_total counter\n" +
+			"wowsync_requests_total " + strconv.FormatInt(s.reqCount.Load(), 10) + "\n" +
+			"# TYPE wowsync_errors_total counter\n" +
+			"wowsync_errors_total " + strconv.FormatInt(s.errCount.Load(), 10) + "\n" +
+			"# TYPE wowsync_spaces_total gauge\n" +
+			"wowsync_spaces_total " + strconv.Itoa(spaces) + "\n" +
+			"# TYPE wowsync_versions_total gauge\n" +
+			"wowsync_versions_total " + strconv.Itoa(versions) + "\n",
+	))
 }
 
 type statusWriter struct {
