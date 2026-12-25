@@ -41,6 +41,10 @@ func main() {
 		push(os.Args[2:])
 	case "pull":
 		pull(os.Args[2:])
+	case "status":
+		status(os.Args[2:])
+	case "rollback":
+		rollback(os.Args[2:])
 	default:
 		scan(os.Args[1:])
 	}
@@ -137,3 +141,33 @@ func pull(args []string) {
 	fmt.Printf("applied %s snapshot=%s\n", v.ID, snap)
 }
 func fatal(e error) { fmt.Fprintln(os.Stderr, e); os.Exit(1) }
+
+func status(args []string) {
+	c := load()
+	fmt.Printf("server=%s space=%s device=%s root=%s\n", c.Server, c.Space, c.Device, c.Root)
+	if c.Root == "" {
+		return
+	}
+	inv, e := scanner.Scan(c.Root)
+	if e != nil {
+		fatal(e)
+	}
+	fmt.Printf("files=%d\n", len(inv.Files))
+}
+func rollback(args []string) {
+	f := flag.NewFlagSet("rollback", flag.ExitOnError)
+	snap := f.String("snapshot", "", "snapshot directory")
+	root := f.String("root", "", "WoW root")
+	f.Parse(args)
+	c := load()
+	if *root == "" {
+		*root = c.Root
+	}
+	if *snap == "" {
+		fatal(fmt.Errorf("snapshot required"))
+	}
+	if e := syncserver.RestoreSnapshot(*root, *snap); e != nil {
+		fatal(e)
+	}
+	fmt.Printf("restored %s\n", *snap)
+}

@@ -67,3 +67,38 @@ func snapshotTree(root string) (string, error) {
 	})
 	return dir, err
 }
+
+// RestoreSnapshot restores every file captured in snapshot beneath root.
+func RestoreSnapshot(root, snapshot string) error {
+	return filepath.Walk(snapshot, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(snapshot, p)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(root, rel)
+		if err = os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+			return err
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		tmp := dst + ".wowsync.tmp"
+		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		if _, err = io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		if err = out.Close(); err != nil {
+			return err
+		}
+		return os.Rename(tmp, dst)
+	})
+}
