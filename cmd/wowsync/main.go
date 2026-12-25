@@ -1,9 +1,13 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/dlarmor/WoWSync/internal/macro"
+	"github.com/dlarmor/WoWSync/internal/model"
 	"github.com/dlarmor/WoWSync/internal/scanner"
 	"github.com/dlarmor/WoWSync/internal/syncserver"
 	"net/url"
@@ -130,6 +134,23 @@ func doPush(args []string) error {
 			return e
 		}
 		files = append(files, syncserver.File{Path: x.Path, Addon: x.Addon, Scope: x.Scope, Content: string(b), Hash: x.Sha256})
+	}
+	// Macros are versioned alongside addon configuration, preserving account/character scope.
+	macros, e := macro.Scan(c.Root)
+	if e != nil {
+		return e
+	}
+	for _, x := range macros.Files {
+		b, e := macro.Read(c.Root, x)
+		if e != nil {
+			return e
+		}
+		scope := model.Account
+		if x.Scope == macro.Character {
+			scope = model.Character
+		}
+		h := sha256.Sum256(b)
+		files = append(files, syncserver.File{Path: x.Path, Addon: "macros", Scope: scope, Content: string(b), Hash: hex.EncodeToString(h[:])})
 	}
 	v, conf, e := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}.Commit(c.Space, c.Device, nil, files)
 	if e != nil {
