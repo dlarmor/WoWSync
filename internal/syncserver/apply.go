@@ -1,13 +1,103 @@
 package syncserver
 
 import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
+
+// DeletePlan summarizes what ApplyWithDeletes would add, modify, or delete.
+type DeletePlan struct {
+	Add    []string `json:"add"`
+	Modify []string `json:"modify"`
+	Delete []string `json:"delete"`
+}
+
+// AuditEntry records every apply, delete, or restore operation for auditability.
+type AuditEntry struct {
+	Timestamp time.Time `json:"timestamp"`
+	Action    string    `json:"action"`
+	VersionID string    `json:"versionId,omitempty"`
+	Snapshot  string    `json:"snapshot,omitempty"`
+	Deleted   []string  `json:"deleted,omitempty"`
+}
+
+// PreviewApply inspects managed files beneath root against v without mutating disk.
+func PreviewApply(root string, v Version) (DeletePlan, error) {
+	p := DeletePlan{Add: []string{}, Modify: []string{}, Delete: []string{}}
+	desired := make(map[string]File, len(v.Files))
+	for _, f := range v.Files {
+		rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(f.Path)))
+		if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || filepath.IsAbs(f.Path) {
+			return p, fmt.Errorf("unsafe path %q", f.Path)
+		}
+		desired[rel] = f
+		dst := filepath.Join(root, filepath.FromSlash(rel))
+		b, err := os.ReadFile(dst)
+		if os.IsNotExist(err) {
+			p.Add = append(p.Add, rel)
+			continue
+		}
+		if err != nil {
+			return p, err
+		}
+		sum := sha256.Sum256(b)
+		localHash := hex.EncodeToString(sum[:])
+		wantHash := f.Hash
+		if wantHash == "" {
+			wsum := sha256.Sum256([]byte(f.Content))
+			wantHash = hex.EncodeToString(wsum[:])
+		}
+		if localHash != wantHash {
+			p.Modify = append(p.Modify, rel)
+		}
+	}
+	err := walkManagedFiles(root, func(rel string) error {
+		if _, ok := desired[rel]; !ok {
+			p.Delete = append(p.Delete, rel)
+		}
+		return nil
+	})
+	sort.Strings(p.Add)
+	sort.Strings(p.Modify)
+	sort.Strings(p.Delete)
+	return p, err
+}
+
+func walkManagedFiles(root string, fn func(rel string) error) error {
+	return filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			if p == filepath.Join(root, ".wowsync-snapshots") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, e := filepath.Rel(root, p)
+		if e != nil {
+			return e
+		}
+		slash := filepath.ToSlash(filepath.Clean(rel))
+		if !strings.HasPrefix(slash, "WTF/") {
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(slash))
+		if ext != ".lua" && ext != ".txt" {
+			return nil
+		}
+		return fn(slash)
+	})
+}
 
 // Apply writes a downloaded version below root after creating a recoverable snapshot.
 func Apply(root string, v Version) (string, error) { return ApplyWithDeletes(root, v, false) }
@@ -38,41 +128,87 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 		}
 	}
 	if deleteMissing {
-		if err := deleteManagedMissing(root, desired); err != nil {
+		deleted, err := deleteManagedMissing(root, desired)
+		if err != nil {
 			return snap, err
 		}
+		_ = RecordAudit(root, AuditEntry{
+			Timestamp: time.Now().UTC(),
+			Action:    "delete",
+			VersionID: v.ID,
+			Snapshot:  snap,
+			Deleted:   deleted,
+		})
+	} else {
+		_ = RecordAudit(root, AuditEntry{
+			Timestamp: time.Now().UTC(),
+			Action:    "apply",
+			VersionID: v.ID,
+			Snapshot:  snap,
+		})
 	}
 	return snap, nil
 }
 
-func deleteManagedMissing(root string, desired map[string]bool) error {
-	return filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			if p == filepath.Join(root, ".wowsync-snapshots") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, e := filepath.Rel(root, p)
-		if e != nil {
-			return e
-		}
-		rel = filepath.Clean(rel)
-		if !strings.HasPrefix(filepath.ToSlash(rel), "WTF/") {
-			return nil
-		}
-		ext := strings.ToLower(filepath.Ext(rel))
-		if ext != ".lua" && ext != ".txt" {
-			return nil
-		}
+func deleteManagedMissing(root string, desired map[string]bool) ([]string, error) {
+	var deleted []string
+	err := walkManagedFiles(root, func(slash string) error {
+		rel := filepath.FromSlash(slash)
 		if desired[rel] {
 			return nil
 		}
-		return os.Remove(p)
+		if err := os.Remove(filepath.Join(root, rel)); err != nil {
+			return err
+		}
+		deleted = append(deleted, slash)
+		return nil
 	})
+	sort.Strings(deleted)
+	return deleted, err
+}
+
+// RecordAudit appends an AuditEntry to .wowsync-snapshots/audit.log.
+func RecordAudit(root string, entry AuditEntry) error {
+	dir := filepath.Join(root, ".wowsync-snapshots")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "audit.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(b, '\n'))
+	return err
+}
+
+// ReadAudit returns all recorded AuditEntry records from .wowsync-snapshots/audit.log.
+func ReadAudit(root string) ([]AuditEntry, error) {
+	f, err := os.Open(filepath.Join(root, ".wowsync-snapshots", "audit.log"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var entries []AuditEntry
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var e AuditEntry
+		if err := json.Unmarshal([]byte(line), &e); err == nil {
+			entries = append(entries, e)
+		}
+	}
+	return entries, sc.Err()
 }
 
 func snapshotTree(root string) (string, error) {
@@ -110,7 +246,7 @@ func snapshotTree(root string) (string, error) {
 
 // RestoreSnapshot restores every file captured in snapshot beneath root.
 func RestoreSnapshot(root, snapshot string) error {
-	return filepath.Walk(snapshot, func(p string, info os.FileInfo, err error) error {
+	err := filepath.Walk(snapshot, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return err
 		}
@@ -141,4 +277,12 @@ func RestoreSnapshot(root, snapshot string) error {
 		}
 		return os.Rename(tmp, dst)
 	})
+	if err == nil {
+		_ = RecordAudit(root, AuditEntry{
+			Timestamp: time.Now().UTC(),
+			Action:    "restore",
+			Snapshot:  snapshot,
+		})
+	}
+	return err
 }

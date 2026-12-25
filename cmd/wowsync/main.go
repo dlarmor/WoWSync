@@ -51,6 +51,12 @@ func main() {
 		status(os.Args[2:])
 	case "rollback":
 		rollback(os.Args[2:])
+	case "delete-preview":
+		deletePreview(os.Args[2:])
+	case "delete":
+		deleteSync(os.Args[2:])
+	case "audit":
+		auditLog(os.Args[2:])
 	case "watch":
 		watch(os.Args[2:])
 	default:
@@ -210,6 +216,78 @@ func rollback(args []string) {
 		fatal(e)
 	}
 	fmt.Printf("restored %s\n", *snap)
+}
+
+func deletePreview(args []string) {
+	f := flag.NewFlagSet("delete-preview", flag.ExitOnError)
+	root := f.String("root", "", "WoW root")
+	f.Parse(args)
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	if c.Root == "" {
+		fatal(fmt.Errorf("configure root first"))
+	}
+	v, e := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}.Download(c.Space)
+	if e != nil {
+		fatal(e)
+	}
+	plan, e := syncserver.PreviewApply(c.Root, v)
+	if e != nil {
+		fatal(e)
+	}
+	out, _ := json.MarshalIndent(plan, "", "  ")
+	fmt.Println(string(out))
+}
+
+func deleteSync(args []string) {
+	f := flag.NewFlagSet("delete", flag.ExitOnError)
+	root := f.String("root", "", "WoW root")
+	confirm := f.String("confirm", "", "must be DELETE to remove missing managed files")
+	f.Parse(args)
+	if *confirm != "DELETE" {
+		fatal(fmt.Errorf("explicit confirmation required: pass --confirm DELETE"))
+	}
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	if c.Root == "" {
+		fatal(fmt.Errorf("configure root first"))
+	}
+	v, e := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}.Download(c.Space)
+	if e != nil {
+		fatal(e)
+	}
+	plan, e := syncserver.PreviewApply(c.Root, v)
+	if e != nil {
+		fatal(e)
+	}
+	snap, e := syncserver.ApplyWithDeletes(c.Root, v, true)
+	if e != nil {
+		fatal(e)
+	}
+	fmt.Printf("applied %s snapshot=%s deleted=%d\n", v.ID, snap, len(plan.Delete))
+}
+
+func auditLog(args []string) {
+	f := flag.NewFlagSet("audit", flag.ExitOnError)
+	root := f.String("root", "", "WoW root")
+	f.Parse(args)
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	if c.Root == "" {
+		fatal(fmt.Errorf("configure root first"))
+	}
+	entries, e := syncserver.ReadAudit(c.Root)
+	if e != nil {
+		fatal(e)
+	}
+	out, _ := json.MarshalIndent(entries, "", "  ")
+	fmt.Println(string(out))
 }
 
 func watch(args []string) {
