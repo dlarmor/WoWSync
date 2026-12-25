@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type config struct{ Server, Token, Space, Device, Root string }
@@ -46,6 +47,8 @@ func main() {
 		status(os.Args[2:])
 	case "rollback":
 		rollback(os.Args[2:])
+	case "watch":
+		watch(os.Args[2:])
 	default:
 		scan(os.Args[1:])
 	}
@@ -101,6 +104,11 @@ func login(args []string) {
 	fmt.Println("logged in")
 }
 func push(args []string) {
+	if e := doPush(args); e != nil {
+		fatal(e)
+	}
+}
+func doPush(args []string) error {
 	f := flag.NewFlagSet("push", flag.ExitOnError)
 	root := f.String("root", "", "WoW root")
 	f.Parse(args)
@@ -109,28 +117,29 @@ func push(args []string) {
 		c.Root = *root
 	}
 	if c.Root == "" {
-		fatal(fmt.Errorf("configure root first"))
+		return fmt.Errorf("configure root first")
 	}
 	inv, e := scanner.Scan(c.Root)
 	if e != nil {
-		fatal(e)
+		return e
 	}
 	files := []syncserver.File{}
 	for _, x := range inv.Files {
 		b, e := os.ReadFile(filepath.Join(c.Root, x.Path))
 		if e != nil {
-			fatal(e)
+			return e
 		}
 		files = append(files, syncserver.File{Path: x.Path, Addon: x.Addon, Scope: x.Scope, Content: string(b), Hash: x.Sha256})
 	}
 	v, conf, e := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}.Commit(c.Space, c.Device, nil, files)
 	if e != nil {
-		fatal(e)
+		return e
 	}
 	if len(conf) > 0 {
-		fatal(fmt.Errorf("conflicts: %s", strings.Join(conf, ",")))
+		return fmt.Errorf("conflicts: %s", strings.Join(conf, ","))
 	}
 	fmt.Println(v.ID)
+	return nil
 }
 func pull(args []string) {
 	f := flag.NewFlagSet("pull", flag.ExitOnError)
@@ -180,4 +189,39 @@ func rollback(args []string) {
 		fatal(e)
 	}
 	fmt.Printf("restored %s\n", *snap)
+}
+
+func watch(args []string) {
+	f := flag.NewFlagSet("watch", flag.ExitOnError)
+	interval := f.Duration("interval", 30*time.Second, "poll interval")
+	once := f.Bool("once", false, "run one sync cycle")
+	marker := f.String("marker", "", "file indicating WoW is running")
+	f.Parse(args)
+	c := load()
+	if c.Root == "" {
+		fatal(fmt.Errorf("configure root first"))
+	}
+	if *marker == "" {
+		*marker = filepath.Join(c.Root, ".wowsync-game-running")
+	}
+	run := func() {
+		if _, e := os.Stat(*marker); e == nil {
+			fmt.Fprintln(os.Stderr, "WoW appears to be running, skipping sync")
+			return
+		}
+		if e := doPush(nil); e != nil {
+			fmt.Fprintln(os.Stderr, "sync skipped:", e)
+		} else {
+			fmt.Println("sync completed")
+		}
+	}
+	run()
+	if *once {
+		return
+	}
+	t := time.NewTicker(*interval)
+	defer t.Stop()
+	for range t.C {
+		run()
+	}
 }
