@@ -58,6 +58,7 @@ type Store struct {
 	RefreshIndex map[string]string      `json:"refreshIndex,omitempty"`
 	Devices      map[string]Device      `json:"devices,omitempty"`
 	Invites      map[string]Invite      `json:"invites,omitempty"`
+	Chunks       map[string]string      `json:"chunks,omitempty"`
 	sem          chan struct{}          `json:"-"`
 	backend      Persistence            `json:"-"`
 }
@@ -73,6 +74,7 @@ func NewStore() *Store {
 		RefreshIndex: map[string]string{},
 		Devices:      map[string]Device{},
 		Invites:      map[string]Invite{},
+		Chunks:       map[string]string{},
 		sem:          make(chan struct{}, 64),
 		backend:      MemoryPersistence{},
 	}
@@ -166,6 +168,9 @@ func (s *Store) Handler() http.Handler {
 	mux.HandleFunc("/v1/spaces/accept", s.acceptInviteHandler)
 	mux.HandleFunc("/v1/spaces/members/role", s.memberRoleHandler)
 	mux.HandleFunc("/v1/sync/preview", s.preview)
+	mux.HandleFunc("/v1/sync/chunks/check", s.checkChunksHandler)
+	mux.HandleFunc("/v1/sync/chunks/upload", s.uploadChunksHandler)
+	mux.HandleFunc("/v1/sync/commit-delta", s.commitDeltaHandler)
 	mux.HandleFunc("/v1/sync/commit", s.commit)
 	mux.HandleFunc("/v1/sync/download", s.download)
 	mux.HandleFunc("/v1/sync/latest", s.latestVersion)

@@ -59,6 +59,8 @@ func main() {
 		auditLog(os.Args[2:])
 	case "macro":
 		macroCmd(os.Args[2:])
+	case "flush":
+		flushQueue(os.Args[2:])
 	case "watch":
 		watch(os.Args[2:])
 	default:
@@ -160,9 +162,21 @@ func doPush(args []string) error {
 		h := sha256.Sum256(b)
 		files = append(files, syncserver.File{Path: x.Path, Addon: "macros", Scope: scope, Content: string(b), Hash: hex.EncodeToString(h[:])})
 	}
-	v, conf, e := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}.Commit(c.Space, c.Device, nil, files)
+	q := syncserver.OfflineQueue{Root: c.Root}
+	client := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}
+	// First flush any previously queued offline versions.
+	if _, _, ferr := q.Flush(client); ferr != nil {
+		if _, qerr := q.Enqueue(c.Space, c.Device, nil, files); qerr != nil {
+			return qerr
+		}
+		return fmt.Errorf("offline: queued locally (%v)", ferr)
+	}
+	v, conf, e := client.Commit(c.Space, c.Device, nil, files)
 	if e != nil {
-		return e
+		if _, qerr := q.Enqueue(c.Space, c.Device, nil, files); qerr != nil {
+			return qerr
+		}
+		return fmt.Errorf("offline: queued locally (%v)", e)
 	}
 	if len(conf) > 0 {
 		return fmt.Errorf("conflicts: %s", strings.Join(conf, ","))
@@ -189,6 +203,25 @@ func pull(args []string) {
 	fmt.Printf("applied %s snapshot=%s\n", v.ID, snap)
 }
 func fatal(e error) { fmt.Fprintln(os.Stderr, e); os.Exit(1) }
+
+func flushQueue(args []string) {
+	f := flag.NewFlagSet("flush", flag.ExitOnError)
+	root := f.String("root", "", "WoW root")
+	f.Parse(args)
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	if c.Root == "" {
+		fatal(fmt.Errorf("configure root first"))
+	}
+	q := syncserver.OfflineQueue{Root: c.Root}
+	committed, rem, e := q.Flush(syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token})
+	if e != nil {
+		fatal(e)
+	}
+	fmt.Printf("committed=%d remaining=%d\n", len(committed), len(rem))
+}
 
 func status(args []string) {
 	c := load()
