@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/dlarmor/WoWSync/internal/model"
+	"github.com/dlarmor/WoWSync/internal/plan"
 	"net/http"
 	"os"
 	"sync"
@@ -133,6 +134,7 @@ func (s *Store) Handler() http.Handler {
 	mux.HandleFunc("/v1/users", s.users)
 	mux.HandleFunc("/v1/tokens", s.issueToken)
 	mux.HandleFunc("/v1/spaces", s.spaces)
+	mux.HandleFunc("/v1/sync/preview", s.preview)
 	mux.HandleFunc("/v1/sync/commit", s.commit)
 	mux.HandleFunc("/v1/sync/download", s.download)
 	mux.HandleFunc("/v1/sync/latest", s.latestVersion)
@@ -359,4 +361,26 @@ func (s *Store) rollback(w http.ResponseWriter, r *http.Request) {
 	s.latest[in.Space] = v
 	s.persist()
 	json.NewEncoder(w).Encode(map[string]any{"ok": true, "version": v})
+}
+
+// previewRequest describes local and remote inventories without writing data.
+type previewRequest struct {
+	Before model.Inventory `json:"before"`
+	After  model.Inventory `json:"after"`
+}
+
+func (s *Store) preview(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "method", 405)
+		return
+	}
+	var in previewRequest
+	if !decode(w, r, &in) {
+		return
+	}
+	json.NewEncoder(w).Encode(plan.Build(in.Before, in.After))
 }
