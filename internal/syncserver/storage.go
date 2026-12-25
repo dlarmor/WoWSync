@@ -10,6 +10,66 @@ type Persistence interface {
 	Load(*Store) error
 	Save(*Store) error
 }
+
+type storeSnapshot struct {
+	SchemaVersion int                    `json:"schemaVersion"`
+	Users         map[string]User        `json:"users"`
+	Spaces        map[string]Space       `json:"spaces"`
+	Tokens        map[string]string      `json:"tokens"`
+	TokenRecords  map[string]TokenRecord `json:"tokenRecords,omitempty"`
+	RefreshIndex  map[string]string      `json:"refreshIndex,omitempty"`
+	Devices       map[string]Device      `json:"devices,omitempty"`
+	Invites       map[string]Invite      `json:"invites,omitempty"`
+	Versions      map[string][]Version   `json:"versions,omitempty"`
+	Latest        map[string]Version     `json:"latest,omitempty"`
+}
+
+func snapshotFromStore(s *Store) storeSnapshot {
+	return storeSnapshot{
+		SchemaVersion: CurrentSchemaVersion,
+		Users:         s.Users,
+		Spaces:        s.Spaces,
+		Tokens:        s.Tokens,
+		TokenRecords:  s.TokenRecords,
+		RefreshIndex:  s.RefreshIndex,
+		Devices:       s.Devices,
+		Invites:       s.Invites,
+		Versions:      s.versions,
+		Latest:        s.latest,
+	}
+}
+
+func applySnapshotToStore(s *Store, snap storeSnapshot) {
+	if snap.Users != nil {
+		s.Users = snap.Users
+	}
+	if snap.Spaces != nil {
+		s.Spaces = snap.Spaces
+	}
+	if snap.Tokens != nil {
+		s.Tokens = snap.Tokens
+	}
+	if snap.TokenRecords != nil {
+		s.TokenRecords = snap.TokenRecords
+	}
+	if snap.RefreshIndex != nil {
+		s.RefreshIndex = snap.RefreshIndex
+	}
+	if snap.Devices != nil {
+		s.Devices = snap.Devices
+	}
+	if snap.Invites != nil {
+		s.Invites = snap.Invites
+	}
+	if snap.Versions != nil {
+		s.versions = snap.Versions
+	}
+	if snap.Latest != nil {
+		s.latest = snap.Latest
+	}
+	s.ensureAuthMaps()
+}
+
 type JSONPersistence struct{ Path string }
 
 func (p JSONPersistence) Load(s *Store) error {
@@ -20,10 +80,15 @@ func (p JSONPersistence) Load(s *Store) error {
 	if e != nil {
 		return e
 	}
-	return json.Unmarshal(b, s)
+	var snap storeSnapshot
+	if e = json.Unmarshal(b, &snap); e != nil {
+		return e
+	}
+	applySnapshotToStore(s, snap)
+	return nil
 }
 func (p JSONPersistence) Save(s *Store) error {
-	b, e := json.Marshal(s)
+	b, e := json.Marshal(snapshotFromStore(s))
 	if e != nil {
 		return e
 	}

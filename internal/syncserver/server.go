@@ -18,11 +18,12 @@ import (
 )
 
 type File struct {
-	Path    string      `json:"path"`
-	Scope   model.Scope `json:"scope"`
-	Addon   string      `json:"addon"`
-	Content string      `json:"content"`
-	Hash    string      `json:"hash"`
+	Path     string      `json:"path"`
+	Scope    model.Scope `json:"scope"`
+	Addon    string      `json:"addon"`
+	Content  string      `json:"content"`
+	Hash     string      `json:"hash"`
+	BlobHash string      `json:"blobHash,omitempty"`
 }
 type Version struct {
 	ID        string            `json:"id"`
