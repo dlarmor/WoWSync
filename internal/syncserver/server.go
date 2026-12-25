@@ -33,8 +33,11 @@ type Version struct {
 	CreatedAt time.Time         `json:"createdAt"`
 }
 type User struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Salt         string    `json:"salt,omitempty"`
+	PasswordHash string    `json:"passwordHash,omitempty"`
+	CreatedAt    time.Time `json:"createdAt,omitempty"`
 }
 type Space struct {
 	ID      string            `json:"id"`
@@ -42,20 +45,36 @@ type Space struct {
 	Members map[string]string `json:"members"`
 }
 type Store struct {
-	mu       sync.Mutex
-	versions map[string][]Version
-	latest   map[string]Version
-	Path     string
-	Token    string
-	Users    map[string]User   `json:"users"`
-	Spaces   map[string]Space  `json:"spaces"`
-	Tokens   map[string]string `json:"tokens"`
-	sem      chan struct{}     `json:"-"`
-	backend  Persistence       `json:"-"`
+	mu           sync.Mutex
+	versions     map[string][]Version
+	latest       map[string]Version
+	Path         string
+	Token        string
+	Users        map[string]User        `json:"users"`
+	Spaces       map[string]Space       `json:"spaces"`
+	Tokens       map[string]string      `json:"tokens"`
+	TokenRecords map[string]TokenRecord `json:"tokenRecords,omitempty"`
+	RefreshIndex map[string]string      `json:"refreshIndex,omitempty"`
+	Devices      map[string]Device      `json:"devices,omitempty"`
+	Invites      map[string]Invite      `json:"invites,omitempty"`
+	sem          chan struct{}          `json:"-"`
+	backend      Persistence            `json:"-"`
 }
 
 func NewStore() *Store {
-	return &Store{versions: map[string][]Version{}, latest: map[string]Version{}, Users: map[string]User{}, Spaces: map[string]Space{}, Tokens: map[string]string{}, sem: make(chan struct{}, 64), backend: MemoryPersistence{}}
+	return &Store{
+		versions:     map[string][]Version{},
+		latest:       map[string]Version{},
+		Users:        map[string]User{},
+		Spaces:       map[string]Space{},
+		Tokens:       map[string]string{},
+		TokenRecords: map[string]TokenRecord{},
+		RefreshIndex: map[string]string{},
+		Devices:      map[string]Device{},
+		Invites:      map[string]Invite{},
+		sem:          make(chan struct{}, 64),
+		backend:      MemoryPersistence{},
+	}
 }
 func NewPersistentStore(path, token string) *Store {
 	s := NewStore()
@@ -78,6 +97,7 @@ func NewPersistentStore(path, token string) *Store {
 	if s.latest == nil {
 		s.latest = map[string]Version{}
 	}
+	s.ensureAuthMaps()
 	s.sem = make(chan struct{}, 64)
 	return s
 }
@@ -89,20 +109,11 @@ func (s *Store) persist() {
 		_ = s.backend.Save(s)
 	}
 }
-func (s *Store) authorized(r *http.Request) bool {
-	if s.Token == "" || secureEqual(r.Header.Get("X-API-Key"), s.Token) {
-		return true
-	}
-	raw := r.Header.Get("Authorization")
-	if len(raw) > 7 && raw[:7] == "Bearer " {
-		h := hash(raw[7:])
-		s.mu.Lock()
-		_, ok := s.Tokens[h]
-		s.mu.Unlock()
-		return ok
-	}
-	return false
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(v)
 }
+
 func (s *Store) issueToken(w http.ResponseWriter, r *http.Request) {
 	if s.Token != "" && !secureEqual(r.Header.Get("X-API-Key"), s.Token) {
 		http.Error(w, "unauthorized", 401)
@@ -127,7 +138,7 @@ func (s *Store) issueToken(w http.ResponseWriter, r *http.Request) {
 	s.Tokens[hash(raw)] = in.User + ":" + in.Device
 	s.persist()
 	s.mu.Unlock()
-	json.NewEncoder(w).Encode(map[string]string{"token": raw, "user": in.User, "device": in.Device})
+	writeJSON(w, map[string]string{"token": raw, "user": in.User, "device": in.Device})
 }
 func secureEqual(a, b string) bool {
 	if len(a) != len(b) {
@@ -140,9 +151,19 @@ func (s *Store) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200); w.Write([]byte("ok")) })
 	mux.HandleFunc("/ui", s.ui)
+	mux.HandleFunc("/v1/auth/register", s.register)
+	mux.HandleFunc("/v1/auth/login", s.loginHandler)
+	mux.HandleFunc("/v1/auth/refresh", s.refreshHandler)
+	mux.HandleFunc("/v1/auth/logout", s.revokeTokenHandler)
 	mux.HandleFunc("/v1/users", s.users)
 	mux.HandleFunc("/v1/tokens", s.issueToken)
+	mux.HandleFunc("/v1/tokens/revoke", s.revokeTokenHandler)
+	mux.HandleFunc("/v1/devices", s.devicesHandler)
+	mux.HandleFunc("/v1/devices/revoke", s.revokeDeviceHandler)
 	mux.HandleFunc("/v1/spaces", s.spaces)
+	mux.HandleFunc("/v1/spaces/invite", s.inviteSpaceHandler)
+	mux.HandleFunc("/v1/spaces/accept", s.acceptInviteHandler)
+	mux.HandleFunc("/v1/spaces/members/role", s.memberRoleHandler)
 	mux.HandleFunc("/v1/sync/preview", s.preview)
 	mux.HandleFunc("/v1/sync/commit", s.commit)
 	mux.HandleFunc("/v1/sync/download", s.download)
@@ -218,18 +239,18 @@ func (s *Store) users(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(in)
 }
 func (s *Store) spaces(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	ok, user, _ := s.authenticate(r)
+	if !ok {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	user := r.Header.Get("X-User")
 	if r.Method == "POST" {
 		var in Space
 		if !decode(w, r, &in) {
 			return
 		}
 		if !validIdentifier(in.ID) || user == "" {
-			http.Error(w, "id and X-User required", 400)
+			http.Error(w, "id and authenticated user required", 400)
 			return
 		}
 		in.Owner = user
@@ -238,28 +259,32 @@ func (s *Store) spaces(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Members[user] = "owner"
 		s.mu.Lock()
+		if existing, exists := s.Spaces[in.ID]; exists && existing.Owner != user {
+			s.mu.Unlock()
+			http.Error(w, "space already exists", 409)
+			return
+		}
 		s.Spaces[in.ID] = in
 		s.persist()
 		s.mu.Unlock()
-		json.NewEncoder(w).Encode(in)
+		writeJSON(w, in)
 		return
 	}
 	id := r.URL.Query().Get("id")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sp, ok := s.Spaces[id]
-	if !ok || sp.Members[user] == "" {
+	if !s.hasPermissionLocked(id, user, permRead) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
-	json.NewEncoder(w).Encode(sp)
+	writeJSON(w, s.Spaces[id])
 }
 func (s *Store) canAccess(space, user string) bool {
-	sp, ok := s.Spaces[space]
-	return len(s.Spaces) == 0 || (ok && sp.Members[user] != "")
+	return s.hasPermissionLocked(space, user, permRead)
 }
 func (s *Store) commit(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	ok, user, _ := s.authenticate(r)
+	if !ok {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
@@ -271,12 +296,12 @@ func (s *Store) commit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "valid space and device required", 400)
 		return
 	}
-	if !s.canAccess(in.Space, r.Header.Get("X-User")) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.hasPermissionLocked(in.Space, user, permWrite) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	cur := s.latest[in.Space]
 	conflicts := []string{}
 	for _, f := range in.Files {
@@ -285,14 +310,14 @@ func (s *Store) commit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(conflicts) > 0 {
-		json.NewEncoder(w).Encode(map[string]any{"ok": false, "conflicts": conflicts})
+		writeJSON(w, map[string]any{"ok": false, "conflicts": conflicts})
 		return
 	}
 	v := Version{ID: time.Now().UTC().Format("20060102T150405.000000000Z"), Space: in.Space, Device: in.Device, Base: in.Base, Files: in.Files, CreatedAt: time.Now().UTC()}
 	s.versions[in.Space] = append(s.versions[in.Space], v)
 	s.latest[in.Space] = v
 	s.persist()
-	json.NewEncoder(w).Encode(map[string]any{"ok": true, "version": v})
+	writeJSON(w, map[string]any{"ok": true, "version": v})
 }
 func curHash(fs []File, p string) string {
 	for _, f := range fs {
@@ -303,37 +328,47 @@ func curHash(fs []File, p string) string {
 	return ""
 }
 func (s *Store) download(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	ok, user, _ := s.authenticate(r)
+	if !ok {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
 	space := r.URL.Query().Get("space")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	json.NewEncoder(w).Encode(s.latest[space])
+	if !s.hasPermissionLocked(space, user, permRead) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	writeJSON(w, s.latest[space])
 }
 func (s *Store) latestVersion(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	ok, user, _ := s.authenticate(r)
+	if !ok {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
 	space := r.URL.Query().Get("space")
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.hasPermissionLocked(space, user, permRead) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
 	v := s.latest[space]
-	json.NewEncoder(w).Encode(map[string]any{"version": v})
+	writeJSON(w, map[string]any{"version": v})
 }
 
 func (s *Store) history(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	ok, user, _ := s.authenticate(r)
+	if !ok {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
 	space := r.URL.Query().Get("space")
-	user := r.Header.Get("X-User")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.canAccess(space, user) {
+	if !s.hasPermissionLocked(space, user, permRead) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
@@ -341,24 +376,24 @@ func (s *Store) history(w http.ResponseWriter, r *http.Request) {
 	if out == nil {
 		out = []Version{}
 	}
-	json.NewEncoder(w).Encode(out)
+	writeJSON(w, out)
 }
 func (s *Store) version(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	ok, user, _ := s.authenticate(r)
+	if !ok {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
 	space, id := r.URL.Query().Get("space"), r.URL.Query().Get("id")
-	user := r.Header.Get("X-User")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.canAccess(space, user) {
+	if !s.hasPermissionLocked(space, user, permRead) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
 	for _, v := range s.versions[space] {
 		if v.ID == id {
-			json.NewEncoder(w).Encode(v)
+			writeJSON(w, v)
 			return
 		}
 	}
@@ -368,7 +403,8 @@ func (s *Store) version(w http.ResponseWriter, r *http.Request) {
 type rollbackRequest struct{ Space, Version, Device string }
 
 func (s *Store) rollback(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	ok, user, _ := s.authenticate(r)
+	if !ok {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
@@ -376,10 +412,9 @@ func (s *Store) rollback(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	user := r.Header.Get("X-User")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.canAccess(in.Space, user) {
+	if !s.hasPermissionLocked(in.Space, user, permRoll) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
