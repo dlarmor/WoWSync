@@ -129,6 +129,7 @@ func hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToS
 func (s *Store) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200); w.Write([]byte("ok")) })
+	mux.HandleFunc("/ui", s.ui)
 	mux.HandleFunc("/v1/users", s.users)
 	mux.HandleFunc("/v1/tokens", s.issueToken)
 	mux.HandleFunc("/v1/spaces", s.spaces)
