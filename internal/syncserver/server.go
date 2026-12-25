@@ -1,7 +1,9 @@
 package syncserver
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"github.com/dlarmor/WoWSync/internal/model"
@@ -41,12 +43,13 @@ type Store struct {
 	latest   map[string]Version
 	Path     string
 	Token    string
-	Users    map[string]User  `json:"users"`
-	Spaces   map[string]Space `json:"spaces"`
+	Users    map[string]User   `json:"users"`
+	Spaces   map[string]Space  `json:"spaces"`
+	Tokens   map[string]string `json:"tokens"`
 }
 
 func NewStore() *Store {
-	return &Store{versions: map[string][]Version{}, latest: map[string]Version{}, Users: map[string]User{}, Spaces: map[string]Space{}}
+	return &Store{versions: map[string][]Version{}, latest: map[string]Version{}, Users: map[string]User{}, Spaces: map[string]Space{}, Tokens: map[string]string{}}
 }
 func NewPersistentStore(path, token string) *Store {
 	s := NewStore()
@@ -64,6 +67,9 @@ func NewPersistentStore(path, token string) *Store {
 	if s.Spaces == nil {
 		s.Spaces = map[string]Space{}
 	}
+	if s.Tokens == nil {
+		s.Tokens = map[string]string{}
+	}
 	if s.latest == nil {
 		s.latest = map[string]Version{}
 	}
@@ -80,13 +86,51 @@ func (s *Store) persist() {
 	}
 }
 func (s *Store) authorized(r *http.Request) bool {
-	return s.Token == "" || r.Header.Get("X-API-Key") == s.Token
+	if s.Token == "" || r.Header.Get("X-API-Key") == s.Token {
+		return true
+	}
+	raw := r.Header.Get("Authorization")
+	if len(raw) > 7 && raw[:7] == "Bearer " {
+		h := hash(raw[7:])
+		s.mu.Lock()
+		_, ok := s.Tokens[h]
+		s.mu.Unlock()
+		return ok
+	}
+	return false
+}
+func (s *Store) issueToken(w http.ResponseWriter, r *http.Request) {
+	if s.Token != "" && r.Header.Get("X-API-Key") != s.Token {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "method", 405)
+		return
+	}
+	var in struct{ User, Device string }
+	if !decode(w, r, &in) || in.User == "" || in.Device == "" {
+		http.Error(w, "user and device required", 400)
+		return
+	}
+	b := make([]byte, 32)
+	if _, e := rand.Read(b); e != nil {
+		http.Error(w, e.Error(), 500)
+		return
+	}
+	raw := base64.RawURLEncoding.EncodeToString(b)
+	s.mu.Lock()
+	s.Tokens[hash(raw)] = in.User + ":" + in.Device
+	s.persist()
+	s.mu.Unlock()
+	json.NewEncoder(w).Encode(map[string]string{"token": raw, "user": in.User, "device": in.Device})
 }
 func hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 func (s *Store) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200); w.Write([]byte("ok")) })
 	mux.HandleFunc("/v1/users", s.users)
+	mux.HandleFunc("/v1/tokens", s.issueToken)
 	mux.HandleFunc("/v1/spaces", s.spaces)
 	mux.HandleFunc("/v1/sync/commit", s.commit)
 	mux.HandleFunc("/v1/sync/download", s.download)
