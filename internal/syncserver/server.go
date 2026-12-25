@@ -176,14 +176,6 @@ func (s *Store) commit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	if !s.canAccess(r.URL.Query().Get("space"), r.Header.Get("X-User")) {
-		var peek struct {
-			Space string `json:"space"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&peek)
-		http.Error(w, "forbidden", 403)
-		return
-	}
 	var in commitRequest
 	if !decode(w, r, &in) {
 		return
