@@ -10,6 +10,14 @@ import (
 	"time"
 )
 
+// RecoveryToken stores a single-use password reset code hash and expiration.
+type RecoveryToken struct {
+	UserID    string    `json:"userId"`
+	CodeHash  string    `json:"codeHash"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Used      bool      `json:"used"`
+}
+
 // TokenRecord stores issued access and refresh tokens with expiration and revocation state.
 type TokenRecord struct {
 	User         string    `json:"user"`
@@ -94,6 +102,9 @@ func (s *Store) ensureAuthMaps() {
 	}
 	if s.Invites == nil {
 		s.Invites = map[string]Invite{}
+	}
+	if s.RecoveryTokens == nil {
+		s.RecoveryTokens = map[string]RecoveryToken{}
 	}
 }
 
@@ -628,4 +639,98 @@ func (s *Store) hasPermissionLocked(space, user string, perm rolePerm) bool {
 	}
 	perms := rolePermissions[role]
 	return perms != nil && perms[perm]
+}
+
+func (s *Store) requestPasswordResetHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	var in struct {
+		User string `json:"user"`
+	}
+	if !decode(w, r, &in) || !validIdentifier(in.User) {
+		http.Error(w, "valid user required", http.StatusBadRequest)
+		return
+	}
+	code, err := randomToken(18)
+	if err != nil {
+		http.Error(w, "token generation failed", http.StatusInternalServerError)
+		return
+	}
+	exp := time.Now().UTC().Add(15 * time.Minute)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureAuthMaps()
+	if _, ok := s.Users[in.User]; !ok {
+		http.Error(w, "user not found", http.StatusNotFound)
+		return
+	}
+	s.RecoveryTokens[in.User] = RecoveryToken{
+		UserID:    in.User,
+		CodeHash:  hash(code),
+		ExpiresAt: exp,
+	}
+	s.persist()
+	writeJSON(w, map[string]any{
+		"user":      in.User,
+		"resetCode": code,
+		"expiresAt": exp,
+	})
+}
+
+func (s *Store) confirmPasswordResetHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	var in struct {
+		User        string `json:"user"`
+		ResetCode   string `json:"resetCode"`
+		NewPassword string `json:"newPassword"`
+	}
+	if !decode(w, r, &in) || !validIdentifier(in.User) || in.ResetCode == "" || len(in.NewPassword) < 8 {
+		http.Error(w, "valid user, resetCode, and newPassword (>=8 chars) required", http.StatusBadRequest)
+		return
+	}
+	salt, err := randomToken(16)
+	if err != nil {
+		http.Error(w, "salt generation failed", http.StatusInternalServerError)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureAuthMaps()
+	u, ok := s.Users[in.User]
+	if !ok {
+		http.Error(w, "user not found", http.StatusNotFound)
+		return
+	}
+	rec, ok := s.RecoveryTokens[in.User]
+	if !ok || rec.Used || time.Now().UTC().After(rec.ExpiresAt) || !secureEqual(hash(in.ResetCode), rec.CodeHash) {
+		http.Error(w, "invalid or expired reset code", http.StatusUnauthorized)
+		return
+	}
+	u.Salt = salt
+	u.PasswordHash = hashPassword(in.NewPassword, salt)
+	s.Users[in.User] = u
+	rec.Used = true
+	s.RecoveryTokens[in.User] = rec
+	// Revoke all active access/refresh tokens for this user after password reset.
+	for tokHash, tr := range s.TokenRecords {
+		if tr.User == in.User && !tr.Revoked {
+			tr.Revoked = true
+			s.TokenRecords[tokHash] = tr
+		}
+	}
+	for tokHash, uid := range s.Tokens {
+		if uid == in.User {
+			delete(s.Tokens, tokHash)
+		}
+	}
+	s.persist()
+	writeJSON(w, map[string]string{
+		"status": "password_reset",
+		"user":   in.User,
+	})
 }

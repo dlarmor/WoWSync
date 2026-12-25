@@ -3,6 +3,7 @@ package syncserver
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -95,5 +96,44 @@ func TestPreviewApply(t *testing.T) {
 	}
 	if _, e := os.Stat(old); e != nil {
 		t.Fatalf("preview mutated disk: %v", e)
+	}
+}
+
+func TestApplyMergesOneWoWFieldLevel(t *testing.T) {
+	root := t.TempDir()
+	svPath := filepath.Join(root, "WTF", "Account", "A", "SavedVariables", "OneWoW.lua")
+	if e := os.MkdirAll(filepath.Dir(svPath), 0700); e != nil {
+		t.Fatal(e)
+	}
+	localLua := `OneWoWDB = {
+	["profiles"] = { ["Default"] = { ["scale"] = 1 } },
+	["deviceCache"] = { ["host"] = "mac-local" },
+}`
+	remoteLua := `OneWoWDB = {
+	["profiles"] = { ["Default"] = { ["scale"] = 2 } },
+	["deviceCache"] = { ["host"] = "win-remote" },
+}`
+	if e := os.WriteFile(svPath, []byte(localLua), 0600); e != nil {
+		t.Fatal(e)
+	}
+	_, e := Apply(root, Version{ID: "v-merge", Files: []File{{
+		Path:    "WTF/Account/A/SavedVariables/OneWoW.lua",
+		Addon:   "OneWoW",
+		Scope:   "account",
+		Content: remoteLua,
+	}}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	got, e := os.ReadFile(svPath)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s := string(got)
+	if !strings.Contains(s, "mac-local") {
+		t.Fatalf("expected protected local deviceCache to be preserved, got:\n%s", s)
+	}
+	if !strings.Contains(s, "2") {
+		t.Fatalf("expected whitelisted remote profile scale=2 to be applied, got:\n%s", s)
 	}
 }

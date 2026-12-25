@@ -8,7 +8,7 @@ DIST_DIR="${3:-dist}"
 rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR"
 
-for plat in linux-amd64 darwin-amd64 windows-amd64; do
+for plat in linux-amd64 darwin-amd64 darwin-arm64 windows-amd64; do
   stage="$DIST_DIR/wowsync-${VERSION}-${plat}"
   mkdir -p "$stage"
   cp -R "$BIN_DIR/$plat/." "$stage/"

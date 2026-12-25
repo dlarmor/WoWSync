@@ -18,9 +18,10 @@ type storeSnapshot struct {
 	Tokens        map[string]string      `json:"tokens"`
 	TokenRecords  map[string]TokenRecord `json:"tokenRecords,omitempty"`
 	RefreshIndex  map[string]string      `json:"refreshIndex,omitempty"`
-	Devices       map[string]Device      `json:"devices,omitempty"`
-	Invites       map[string]Invite      `json:"invites,omitempty"`
-	Versions      map[string][]Version   `json:"versions,omitempty"`
+	Devices        map[string]Device        `json:"devices,omitempty"`
+	Invites        map[string]Invite        `json:"invites,omitempty"`
+	RecoveryTokens map[string]RecoveryToken `json:"recoveryTokens,omitempty"`
+	Versions       map[string][]Version     `json:"versions,omitempty"`
 	Latest        map[string]Version     `json:"latest,omitempty"`
 }
 
@@ -32,9 +33,10 @@ func snapshotFromStore(s *Store) storeSnapshot {
 		Tokens:        s.Tokens,
 		TokenRecords:  s.TokenRecords,
 		RefreshIndex:  s.RefreshIndex,
-		Devices:       s.Devices,
-		Invites:       s.Invites,
-		Versions:      s.versions,
+		Devices:        s.Devices,
+		Invites:        s.Invites,
+		RecoveryTokens: s.RecoveryTokens,
+		Versions:       s.versions,
 		Latest:        s.latest,
 	}
 }
@@ -60,6 +62,9 @@ func applySnapshotToStore(s *Store, snap storeSnapshot) {
 	}
 	if snap.Invites != nil {
 		s.Invites = snap.Invites
+	}
+	if snap.RecoveryTokens != nil {
+		s.RecoveryTokens = snap.RecoveryTokens
 	}
 	if snap.Versions != nil {
 		s.versions = snap.Versions

@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/dlarmor/WoWSync/internal/adapter"
+	"github.com/dlarmor/WoWSync/internal/model"
 	"io"
 	"os"
 	"path/filepath"
@@ -119,8 +122,12 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 		if err = os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 			return snap, err
 		}
+		content, err := resolveApplyContent(dst, f)
+		if err != nil {
+			return snap, err
+		}
 		tmp := dst + ".wowsync.tmp"
-		if err = os.WriteFile(tmp, []byte(f.Content), 0600); err != nil {
+		if err = os.WriteFile(tmp, []byte(content), 0600); err != nil {
 			return snap, err
 		}
 		if err = os.Rename(tmp, dst); err != nil {
@@ -148,6 +155,38 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 		})
 	}
 	return snap, nil
+}
+
+// resolveApplyContent performs field-level Lua merging for supported addons when a local file exists.
+func resolveApplyContent(dst string, f File) (string, error) {
+	if !strings.EqualFold(filepath.Ext(f.Path), ".lua") {
+		return f.Content, nil
+	}
+	localBytes, err := os.ReadFile(dst)
+	if err != nil || len(strings.TrimSpace(string(localBytes))) == 0 {
+		return f.Content, nil
+	}
+	addonName := f.Addon
+	if addonName == "" {
+		if rule, ok := adapter.Match(f.Path); ok {
+			addonName = rule.Addon
+		}
+	}
+	if _, ok := adapter.Policies[addonName]; !ok {
+		return f.Content, nil
+	}
+	scope := model.Scope(f.Scope)
+	if scope == "" {
+		scope = model.Account
+	}
+	merged, _, merr := adapter.MergeSavedVariables(addonName, scope, string(localBytes), f.Content)
+	if merr != nil {
+		if errors.Is(merr, adapter.ErrIncompatibleSchema) {
+			return "", fmt.Errorf("field-level merge %s: %w", f.Path, merr)
+		}
+		return f.Content, nil
+	}
+	return merged, nil
 }
 
 func deleteManagedMissing(root string, desired map[string]bool) ([]string, error) {

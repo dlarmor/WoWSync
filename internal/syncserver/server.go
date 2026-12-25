@@ -57,9 +57,10 @@ type Store struct {
 	Tokens       map[string]string      `json:"tokens"`
 	TokenRecords map[string]TokenRecord `json:"tokenRecords,omitempty"`
 	RefreshIndex map[string]string      `json:"refreshIndex,omitempty"`
-	Devices      map[string]Device      `json:"devices,omitempty"`
-	Invites      map[string]Invite      `json:"invites,omitempty"`
-	Chunks       map[string]string      `json:"chunks,omitempty"`
+	Devices        map[string]Device        `json:"devices,omitempty"`
+	Invites        map[string]Invite        `json:"invites,omitempty"`
+	RecoveryTokens map[string]RecoveryToken `json:"recoveryTokens,omitempty"`
+	Chunks         map[string]string        `json:"chunks,omitempty"`
 	reqCount     atomic.Int64           `json:"-"`
 	errCount     atomic.Int64           `json:"-"`
 	sem          chan struct{}          `json:"-"`
@@ -75,9 +76,10 @@ func NewStore() *Store {
 		Tokens:       map[string]string{},
 		TokenRecords: map[string]TokenRecord{},
 		RefreshIndex: map[string]string{},
-		Devices:      map[string]Device{},
-		Invites:      map[string]Invite{},
-		Chunks:       map[string]string{},
+		Devices:        map[string]Device{},
+		Invites:        map[string]Invite{},
+		RecoveryTokens: map[string]RecoveryToken{},
+		Chunks:         map[string]string{},
 		sem:          make(chan struct{}, 64),
 		backend:      MemoryPersistence{},
 	}
@@ -162,6 +164,8 @@ func (s *Store) Handler() http.Handler {
 	mux.HandleFunc("/v1/auth/login", s.loginHandler)
 	mux.HandleFunc("/v1/auth/refresh", s.refreshHandler)
 	mux.HandleFunc("/v1/auth/logout", s.revokeTokenHandler)
+	mux.HandleFunc("/v1/auth/reset-request", s.requestPasswordResetHandler)
+	mux.HandleFunc("/v1/auth/reset-confirm", s.confirmPasswordResetHandler)
 	mux.HandleFunc("/v1/users", s.users)
 	mux.HandleFunc("/v1/tokens", s.issueToken)
 	mux.HandleFunc("/v1/tokens/revoke", s.revokeTokenHandler)

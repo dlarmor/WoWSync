@@ -188,3 +188,64 @@ func TestDeviceRevocationAndSpaceIsolation(t *testing.T) {
 		t.Fatalf("expected 401 after device revoke, got %d", r.Code)
 	}
 }
+
+func TestPasswordResetAndSessionInvalidation(t *testing.T) {
+	st := NewStore()
+	h := st.Handler()
+
+	r := doJSONReq(t, h, "POST", "/v1/auth/register", "", map[string]string{
+		"id": "carol", "name": "Carol", "password": "initial-password-1", "device": "pc-c",
+	})
+	if r.Code != 200 {
+		t.Fatalf("register failed: %d %s", r.Code, r.Body.String())
+	}
+	var reg struct {
+		AccessToken string `json:"accessToken"`
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &reg)
+
+	// Request reset code
+	r = doJSONReq(t, h, "POST", "/v1/auth/reset-request", "", map[string]string{"user": "carol"})
+	if r.Code != 200 {
+		t.Fatalf("reset-request failed: %d %s", r.Code, r.Body.String())
+	}
+	var reqResp struct {
+		ResetCode string `json:"resetCode"`
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &reqResp)
+	if reqResp.ResetCode == "" {
+		t.Fatal("expected non-empty resetCode")
+	}
+
+	// Confirm reset
+	r = doJSONReq(t, h, "POST", "/v1/auth/reset-confirm", "", map[string]string{
+		"user":        "carol",
+		"resetCode":   reqResp.ResetCode,
+		"newPassword": "updated-password-2",
+	})
+	if r.Code != 200 {
+		t.Fatalf("reset-confirm failed: %d %s", r.Code, r.Body.String())
+	}
+
+	// Old token must be invalidated
+	if r = doJSONReq(t, h, "GET", "/v1/devices", reg.AccessToken, nil); r.Code != 401 {
+		t.Fatalf("expected 401 for old token after reset, got %d", r.Code)
+	}
+
+	// Code cannot be reused
+	if r = doJSONReq(t, h, "POST", "/v1/auth/reset-confirm", "", map[string]string{
+		"user":        "carol",
+		"resetCode":   reqResp.ResetCode,
+		"newPassword": "another-password-3",
+	}); r.Code != 401 {
+		t.Fatalf("expected 401 for reused reset code, got %d", r.Code)
+	}
+
+	// Login with new password succeeds
+	r = doJSONReq(t, h, "POST", "/v1/auth/login", "", map[string]string{
+		"id": "carol", "password": "updated-password-2", "device": "pc-c",
+	})
+	if r.Code != 200 {
+		t.Fatalf("login with new password failed: %d %s", r.Code, r.Body.String())
+	}
+}

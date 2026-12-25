@@ -10,6 +10,7 @@ import (
 	"github.com/dlarmor/WoWSync/internal/model"
 	"github.com/dlarmor/WoWSync/internal/scanner"
 	"github.com/dlarmor/WoWSync/internal/syncserver"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -71,6 +72,8 @@ func main() {
 		doctor(os.Args[2:])
 	case "update-check":
 		updateCheck(os.Args[2:])
+	case "self-update":
+		selfUpdate(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	case "watch":
@@ -577,4 +580,86 @@ func updateCheck(args []string) {
 		"url":       m.URL,
 	}, "", "  ")
 	fmt.Println(string(out))
+}
+
+func selfUpdate(args []string) {
+	f := flag.NewFlagSet("self-update", flag.ExitOnError)
+	manifest := f.String("manifest", "", "release manifest URL or local JSON path")
+	dryRun := f.Bool("dry-run", false, "verify manifest without replacing executable")
+	f.Parse(args)
+	if *manifest == "" {
+		fatal(fmt.Errorf("--manifest required"))
+	}
+	raw, err := readManifestOrAsset(*manifest)
+	if err != nil {
+		fatal(err)
+	}
+	var m struct {
+		Version  string            `json:"version"`
+		URL      string            `json:"url"`
+		SHA256   map[string]string `json:"sha256"`
+		Download map[string]string `json:"download"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		fatal(err)
+	}
+	platform := runtime.GOOS + "-" + runtime.GOARCH
+	if m.Version == "" || m.Version == version {
+		fmt.Printf("already up to date (%s)\n", version)
+		return
+	}
+	dl := m.Download[platform]
+	wantSHA := strings.ToLower(strings.TrimSpace(m.SHA256[platform]))
+	if dl == "" || wantSHA == "" {
+		fatal(fmt.Errorf("manifest missing download or sha256 for %s", platform))
+	}
+	if *dryRun {
+		out, _ := json.MarshalIndent(map[string]any{
+			"current":  version,
+			"latest":   m.Version,
+			"platform": platform,
+			"download": dl,
+			"sha256":   wantSHA,
+			"dryRun":   true,
+		}, "", "  ")
+		fmt.Println(string(out))
+		return
+	}
+	bin, err := readManifestOrAsset(dl)
+	if err != nil {
+		fatal(err)
+	}
+	sum := sha256.Sum256(bin)
+	gotSHA := hex.EncodeToString(sum[:])
+	if gotSHA != wantSHA {
+		fatal(fmt.Errorf("sha256 mismatch: got %s want %s", gotSHA, wantSHA))
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fatal(err)
+	}
+	tmp := exe + ".new"
+	if err := os.WriteFile(tmp, bin, 0755); err != nil {
+		fatal(err)
+	}
+	if err := os.Rename(tmp, exe); err != nil {
+		_ = os.Remove(tmp)
+		fatal(err)
+	}
+	fmt.Printf("updated %s -> %s (%s)\n", version, m.Version, exe)
+}
+
+func readManifestOrAsset(src string) ([]byte, error) {
+	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
+		resp, err := (&http.Client{Timeout: 30 * time.Second}).Get(src)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			return nil, fmt.Errorf("fetch %s: status %d", src, resp.StatusCode)
+		}
+		return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	}
+	return os.ReadFile(src)
 }
