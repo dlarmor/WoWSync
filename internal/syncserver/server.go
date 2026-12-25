@@ -3,6 +3,7 @@ package syncserver
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -87,7 +88,7 @@ func (s *Store) persist() {
 	}
 }
 func (s *Store) authorized(r *http.Request) bool {
-	if s.Token == "" || r.Header.Get("X-API-Key") == s.Token {
+	if s.Token == "" || secureEqual(r.Header.Get("X-API-Key"), s.Token) {
 		return true
 	}
 	raw := r.Header.Get("Authorization")
@@ -101,7 +102,7 @@ func (s *Store) authorized(r *http.Request) bool {
 	return false
 }
 func (s *Store) issueToken(w http.ResponseWriter, r *http.Request) {
-	if s.Token != "" && r.Header.Get("X-API-Key") != s.Token {
+	if s.Token != "" && !secureEqual(r.Header.Get("X-API-Key"), s.Token) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
@@ -126,6 +127,12 @@ func (s *Store) issueToken(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	json.NewEncoder(w).Encode(map[string]string{"token": raw, "user": in.User, "device": in.Device})
 }
+func secureEqual(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
 func hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 func (s *Store) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -141,9 +148,15 @@ func (s *Store) Handler() http.Handler {
 	mux.HandleFunc("/v1/sync/history", s.history)
 	mux.HandleFunc("/v1/sync/version", s.version)
 	mux.HandleFunc("/v1/sync/rollback", s.rollback)
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		mux.ServeHTTP(w, r)
+	})
 }
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		http.Error(w, err.Error(), 400)
 		return false
