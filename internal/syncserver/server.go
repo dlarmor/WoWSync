@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -50,10 +51,11 @@ type Store struct {
 	Users    map[string]User   `json:"users"`
 	Spaces   map[string]Space  `json:"spaces"`
 	Tokens   map[string]string `json:"tokens"`
+	sem      chan struct{}     `json:"-"`
 }
 
 func NewStore() *Store {
-	return &Store{versions: map[string][]Version{}, latest: map[string]Version{}, Users: map[string]User{}, Spaces: map[string]Space{}, Tokens: map[string]string{}}
+	return &Store{versions: map[string][]Version{}, latest: map[string]Version{}, Users: map[string]User{}, Spaces: map[string]Space{}, Tokens: map[string]string{}, sem: make(chan struct{}, 64)}
 }
 func NewPersistentStore(path, token string) *Store {
 	s := NewStore()
@@ -77,6 +79,7 @@ func NewPersistentStore(path, token string) *Store {
 	if s.latest == nil {
 		s.latest = map[string]Version{}
 	}
+	s.sem = make(chan struct{}, 64)
 	return s
 }
 func (s *Store) persist() {
@@ -156,7 +159,14 @@ func (s *Store) Handler() http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		rw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-		mux.ServeHTTP(rw, r)
+		select {
+		case s.sem <- struct{}{}:
+			defer func() { <-s.sem }()
+		case <-r.Context().Done():
+			http.Error(rw, "request canceled", http.StatusRequestTimeout)
+			return
+		}
+		http.TimeoutHandler(mux, 30*time.Second, "request timeout").ServeHTTP(rw, r)
 		log.Printf(`{"method":%q,"path":%q,"status":%d,"duration_ms":%s}`, r.Method, r.URL.Path, rw.status, strconv.FormatInt(time.Since(start).Milliseconds(), 10))
 	})
 }
@@ -177,6 +187,10 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+var validID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+
+func validIdentifier(v string) bool { return validID.MatchString(v) }
+
 type commitRequest struct {
 	Space, Device string
 	Base          map[string]string
@@ -196,7 +210,7 @@ func (s *Store) users(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.ID == "" || in.Name == "" {
+	if !validIdentifier(in.ID) || in.Name == "" {
 		http.Error(w, "id and name required", 400)
 		return
 	}
@@ -217,7 +231,7 @@ func (s *Store) spaces(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &in) {
 			return
 		}
-		if in.ID == "" || user == "" {
+		if !validIdentifier(in.ID) || user == "" {
 			http.Error(w, "id and X-User required", 400)
 			return
 		}
@@ -254,6 +268,10 @@ func (s *Store) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	var in commitRequest
 	if !decode(w, r, &in) {
+		return
+	}
+	if !validIdentifier(in.Space) || !validIdentifier(in.Device) {
+		http.Error(w, "valid space and device required", 400)
 		return
 	}
 	if !s.canAccess(in.Space, r.Header.Get("X-User")) {

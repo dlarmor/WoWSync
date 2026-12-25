@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/dlarmor/WoWSync/internal/scanner"
 	"github.com/dlarmor/WoWSync/internal/syncserver"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,12 @@ func configure(args []string) {
 	space := f.String("space", "default", "sync space")
 	device := f.String("device", "local", "device name")
 	f.Parse(args)
+	if _, e := url.ParseRequestURI(*server); e != nil {
+		fatal(fmt.Errorf("invalid server URL: %w", e))
+	}
+	if *space == "" || *device == "" {
+		fatal(fmt.Errorf("space and device are required"))
+	}
 	c := load()
 	if *root != "" {
 		c.Root = *root
@@ -83,6 +90,9 @@ func login(args []string) {
 	f := flag.NewFlagSet("login", flag.ExitOnError)
 	token := f.String("token", "", "API key")
 	f.Parse(args)
+	if strings.TrimSpace(*token) == "" {
+		fatal(fmt.Errorf("token is required"))
+	}
 	c := load()
 	c.Token = *token
 	if e := save(c); e != nil {
