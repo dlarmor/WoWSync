@@ -9,6 +9,7 @@ import (
 
 type Client struct {
 	BaseURL string
+	Token   string
 	HTTP    *http.Client
 }
 
@@ -18,7 +19,15 @@ func (c Client) Commit(space, device string, base map[string]string, files []Fil
 	if h == nil {
 		h = http.DefaultClient
 	}
-	r, e := h.Post(c.BaseURL+"/v1/sync/commit", "application/json", bytes.NewReader(b))
+	req, e := http.NewRequest("POST", c.BaseURL+"/v1/sync/commit", bytes.NewReader(b))
+	if e != nil {
+		return Version{}, nil, e
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.Token != "" {
+		req.Header.Set("X-API-Key", c.Token)
+	}
+	r, e := h.Do(req)
 	if e != nil {
 		return Version{}, nil, e
 	}
@@ -41,7 +50,14 @@ func (c Client) Download(space string) (Version, error) {
 	if h == nil {
 		h = http.DefaultClient
 	}
-	r, e := h.Get(c.BaseURL + "/v1/sync/download?space=" + space)
+	req, e := http.NewRequest("GET", c.BaseURL+"/v1/sync/download?space="+space, nil)
+	if e != nil {
+		return Version{}, e
+	}
+	if c.Token != "" {
+		req.Header.Set("X-API-Key", c.Token)
+	}
+	r, e := h.Do(req)
 	if e != nil {
 		return Version{}, e
 	}
