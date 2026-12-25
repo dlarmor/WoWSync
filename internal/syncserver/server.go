@@ -26,15 +26,28 @@ type Version struct {
 	Files     []File            `json:"files"`
 	CreatedAt time.Time         `json:"createdAt"`
 }
+type User struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+type Space struct {
+	ID      string            `json:"id"`
+	Owner   string            `json:"owner"`
+	Members map[string]string `json:"members"`
+}
 type Store struct {
 	mu       sync.Mutex
 	versions map[string][]Version
 	latest   map[string]Version
 	Path     string
 	Token    string
+	Users    map[string]User  `json:"users"`
+	Spaces   map[string]Space `json:"spaces"`
 }
 
-func NewStore() *Store { return &Store{versions: map[string][]Version{}, latest: map[string]Version{}} }
+func NewStore() *Store {
+	return &Store{versions: map[string][]Version{}, latest: map[string]Version{}, Users: map[string]User{}, Spaces: map[string]Space{}}
+}
 func NewPersistentStore(path, token string) *Store {
 	s := NewStore()
 	s.Path = path
@@ -44,6 +57,12 @@ func NewPersistentStore(path, token string) *Store {
 	}
 	if s.versions == nil {
 		s.versions = map[string][]Version{}
+	}
+	if s.Users == nil {
+		s.Users = map[string]User{}
+	}
+	if s.Spaces == nil {
+		s.Spaces = map[string]Space{}
 	}
 	if s.latest == nil {
 		s.latest = map[string]Version{}
@@ -67,6 +86,8 @@ func hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToS
 func (s *Store) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200); w.Write([]byte("ok")) })
+	mux.HandleFunc("/v1/users", s.users)
+	mux.HandleFunc("/v1/spaces", s.spaces)
 	mux.HandleFunc("/v1/sync/commit", s.commit)
 	mux.HandleFunc("/v1/sync/download", s.download)
 	mux.HandleFunc("/v1/sync/latest", s.latestVersion)
@@ -86,13 +107,89 @@ type commitRequest struct {
 	Files         []File
 }
 
+func (s *Store) users(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "method", 405)
+		return
+	}
+	var in User
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.ID == "" || in.Name == "" {
+		http.Error(w, "id and name required", 400)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Users[in.ID] = in
+	s.persist()
+	json.NewEncoder(w).Encode(in)
+}
+func (s *Store) spaces(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	user := r.Header.Get("X-User")
+	if r.Method == "POST" {
+		var in Space
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ID == "" || user == "" {
+			http.Error(w, "id and X-User required", 400)
+			return
+		}
+		in.Owner = user
+		if in.Members == nil {
+			in.Members = map[string]string{}
+		}
+		in.Members[user] = "owner"
+		s.mu.Lock()
+		s.Spaces[in.ID] = in
+		s.persist()
+		s.mu.Unlock()
+		json.NewEncoder(w).Encode(in)
+		return
+	}
+	id := r.URL.Query().Get("id")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sp, ok := s.Spaces[id]
+	if !ok || sp.Members[user] == "" {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	json.NewEncoder(w).Encode(sp)
+}
+func (s *Store) canAccess(space, user string) bool {
+	sp, ok := s.Spaces[space]
+	return len(s.Spaces) == 0 || (ok && sp.Members[user] != "")
+}
 func (s *Store) commit(w http.ResponseWriter, r *http.Request) {
 	if !s.authorized(r) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
+	if !s.canAccess(r.URL.Query().Get("space"), r.Header.Get("X-User")) {
+		var peek struct {
+			Space string `json:"space"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&peek)
+		http.Error(w, "forbidden", 403)
+		return
+	}
 	var in commitRequest
 	if !decode(w, r, &in) {
+		return
+	}
+	if !s.canAccess(in.Space, r.Header.Get("X-User")) {
+		http.Error(w, "forbidden", 403)
 		return
 	}
 	s.mu.Lock()
@@ -111,7 +208,6 @@ func (s *Store) commit(w http.ResponseWriter, r *http.Request) {
 	v := Version{ID: time.Now().UTC().Format("20060102T150405.000000000Z"), Space: in.Space, Device: in.Device, Base: in.Base, Files: in.Files, CreatedAt: time.Now().UTC()}
 	s.versions[in.Space] = append(s.versions[in.Space], v)
 	s.latest[in.Space] = v
-	s.persist()
 	s.persist()
 	json.NewEncoder(w).Encode(map[string]any{"ok": true, "version": v})
 }

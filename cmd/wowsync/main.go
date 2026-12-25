@@ -5,17 +5,135 @@ import (
 	"flag"
 	"fmt"
 	"github.com/dlarmor/WoWSync/internal/scanner"
+	"github.com/dlarmor/WoWSync/internal/syncserver"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
-func main() {
-	root := flag.String("root", ".", "WoW root")
-	flag.Parse()
-	inv, err := scanner.Scan(*root)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+type config struct{ Server, Token, Space, Device, Root string }
+
+func cfgPath() string {
+	if p := os.Getenv("WOWSYNC_CONFIG"); p != "" {
+		return p
 	}
-	b, _ := json.MarshalIndent(inv, "", "  ")
-	fmt.Println(string(b))
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, ".wowsync.json")
 }
+func load() config { var c config; b, _ := os.ReadFile(cfgPath()); _ = json.Unmarshal(b, &c); return c }
+func save(c config) error {
+	b, _ := json.MarshalIndent(c, "", "  ")
+	return os.WriteFile(cfgPath(), b, 0600)
+}
+func main() {
+	if len(os.Args) < 2 {
+		scan(os.Args[1:])
+		return
+	}
+	switch os.Args[1] {
+	case "scan":
+		scan(os.Args[2:])
+	case "config":
+		configure(os.Args[2:])
+	case "login":
+		login(os.Args[2:])
+	case "push":
+		push(os.Args[2:])
+	case "pull":
+		pull(os.Args[2:])
+	default:
+		scan(os.Args[1:])
+	}
+}
+func scan(args []string) {
+	f := flag.NewFlagSet("scan", flag.ExitOnError)
+	root := f.String("root", ".", "WoW root")
+	f.Parse(args)
+	inv, e := scanner.Scan(*root)
+	if e != nil {
+		fatal(e)
+	}
+	out, _ := json.MarshalIndent(inv, "", "  ")
+	fmt.Println(string(out))
+}
+func configure(args []string) {
+	f := flag.NewFlagSet("config", flag.ExitOnError)
+	root := f.String("root", "", "WoW root")
+	server := f.String("server", "http://127.0.0.1:8787", "server URL")
+	space := f.String("space", "default", "sync space")
+	device := f.String("device", "local", "device name")
+	f.Parse(args)
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	c.Server = *server
+	c.Space = *space
+	c.Device = *device
+	if e := save(c); e != nil {
+		fatal(e)
+	}
+	fmt.Println(cfgPath())
+}
+func login(args []string) {
+	f := flag.NewFlagSet("login", flag.ExitOnError)
+	token := f.String("token", "", "API key")
+	f.Parse(args)
+	c := load()
+	c.Token = *token
+	if e := save(c); e != nil {
+		fatal(e)
+	}
+	fmt.Println("logged in")
+}
+func push(args []string) {
+	f := flag.NewFlagSet("push", flag.ExitOnError)
+	root := f.String("root", "", "WoW root")
+	f.Parse(args)
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	if c.Root == "" {
+		fatal(fmt.Errorf("configure root first"))
+	}
+	inv, e := scanner.Scan(c.Root)
+	if e != nil {
+		fatal(e)
+	}
+	files := []syncserver.File{}
+	for _, x := range inv.Files {
+		b, e := os.ReadFile(filepath.Join(c.Root, x.Path))
+		if e != nil {
+			fatal(e)
+		}
+		files = append(files, syncserver.File{Path: x.Path, Addon: x.Addon, Scope: x.Scope, Content: string(b), Hash: x.Sha256})
+	}
+	v, conf, e := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}.Commit(c.Space, c.Device, nil, files)
+	if e != nil {
+		fatal(e)
+	}
+	if len(conf) > 0 {
+		fatal(fmt.Errorf("conflicts: %s", strings.Join(conf, ",")))
+	}
+	fmt.Println(v.ID)
+}
+func pull(args []string) {
+	f := flag.NewFlagSet("pull", flag.ExitOnError)
+	root := f.String("root", "", "WoW root")
+	f.Parse(args)
+	c := load()
+	if *root != "" {
+		c.Root = *root
+	}
+	v, e := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}.Download(c.Space)
+	if e != nil {
+		fatal(e)
+	}
+	snap, e := syncserver.Apply(c.Root, v)
+	if e != nil {
+		fatal(e)
+	}
+	fmt.Printf("applied %s snapshot=%s\n", v.ID, snap)
+}
+func fatal(e error) { fmt.Fprintln(os.Stderr, e); os.Exit(1) }

@@ -32,6 +32,9 @@ func (c Client) Commit(space, device string, base map[string]string, files []Fil
 		return Version{}, nil, e
 	}
 	defer r.Body.Close()
+	if r.StatusCode >= 300 {
+		return Version{}, nil, fmt.Errorf("server returned %s", r.Status)
+	}
 	var out struct {
 		OK        bool     `json:"ok"`
 		Conflicts []string `json:"conflicts"`
@@ -62,6 +65,9 @@ func (c Client) Download(space string) (Version, error) {
 		return Version{}, e
 	}
 	defer r.Body.Close()
+	if r.StatusCode >= 300 {
+		return Version{}, fmt.Errorf("server returned %s", r.Status)
+	}
 	var v Version
 	if e = json.NewDecoder(r.Body).Decode(&v); e != nil {
 		return v, e
