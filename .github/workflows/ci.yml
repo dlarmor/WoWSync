@@ -12,6 +12,27 @@ jobs:
           go-version-file: go.mod
       - run: go test ./...
       - run: go vet ./...
+      - name: Run race-enabled integration tests
+        run: go test -race ./internal/...
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build release packages
+        run: make APP_VERSION=ci package
+      - name: Verify package checksums
+        run: sha256sum -c dist/SHA256SUMS
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: wowsync-ci-packages
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS
   build:
     strategy:
       matrix:
