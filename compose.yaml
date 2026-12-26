@@ -1,0 +1,21 @@
+services:
+  wowsync-server:
+    image: ghcr.io/dlarmor/wowsync-server:${WOWSYNC_VERSION:-latest}
+    container_name: wowsync-server
+    restart: unless-stopped
+    command:
+      - --backend
+      - db
+      - --data
+      - /var/lib/wowsync/db
+      - --addr
+      - :8787
+      - --token
+      - ${WOWSYNC_TOKEN:?set WOWSYNC_TOKEN in .env}
+    ports:
+      - "${WOWSYNC_PORT:-8787}:8787"
+    volumes:
+      - wowsync-data:/var/lib/wowsync
+
+volumes:
+  wowsync-data:
