@@ -24,7 +24,8 @@ jobs:
       - name: Build release packages
         run: make APP_VERSION=ci package
       - name: Verify package checksums
-        run: sha256sum -c dist/SHA256SUMS
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
