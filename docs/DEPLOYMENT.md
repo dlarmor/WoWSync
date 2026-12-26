@@ -30,3 +30,17 @@ wowsync-server restore --in /backups/wowsync-2026-12-25.tar.gz --data /var/lib/w
 2. 多实例无状态部署时，将所有实例指向共享 PostgreSQL（通过 `MigrateDB` 初始化表结构）与共享对象存储（S3/OSS 存储 `blobs`）。
 3. 健康检查探针指向 `GET /healthz`（返回 `200 ok`）。
 4. 建议设置强随机 `--token` 作为管理员 API Key，日常客户端通过 `/v1/auth/register` 与 `/v1/auth/login` 获取可撤销的 Bearer 访问令牌与刷新令牌。
+# Docker
+
+The release workflow publishes the server image to GHCR when a `v*` tag is pushed.
+
+```bash
+docker login ghcr.io
+docker pull ghcr.io/<owner>/wowsync-server:v0.0.1
+docker volume create wowsync-data
+docker run -d --name wowsync-server -p 8787:8787 \
+  -v wowsync-data:/var/lib/wowsync \
+  ghcr.io/<owner>/wowsync-server:v0.0.1 --token 'change-me'
+```
+
+For production, put TLS in a reverse proxy and use a strong secret. The `db` backend stores its WAL, snapshot, and blobs under `/var/lib/wowsync/db`, so that path must be persistent and backed up.

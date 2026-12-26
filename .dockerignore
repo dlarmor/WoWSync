@@ -1,0 +1,5 @@
+.git
+bin
+dist
+*.tar.gz
+*.zip

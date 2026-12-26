@@ -38,3 +38,25 @@ jobs:
             --title "WoWSync ${GITHUB_REF_NAME}" \
             --generate-notes \
             dist/*.tar.gz dist/*.zip dist/SHA256SUMS
+
+  container:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/wowsync-server:${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/wowsync-server:latest
