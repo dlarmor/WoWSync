@@ -32,6 +32,8 @@ wowsync-server restore --in /backups/wowsync-2026-12-25.tar.gz --data /var/lib/w
 4. 建议设置强随机 `--token` 作为管理员 API Key，日常客户端通过 `/v1/auth/register` 与 `/v1/auth/login` 获取可撤销的 Bearer 访问令牌与刷新令牌。
 # Docker
 
+Sync commits may be up to 64 MiB. If a reverse proxy is used, configure its request limit at least as high, for example Nginx with `client_max_body_size 64m;`. A `413 Request Entity Too Large` response from the proxy occurs before WoWSync can process the request.
+
 The release workflow publishes the server image to GHCR when a `v*` tag is pushed.
 
 ```bash

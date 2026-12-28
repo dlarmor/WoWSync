@@ -236,7 +236,9 @@ type statusWriter struct {
 func (w *statusWriter) WriteHeader(code int)        { w.status = code; w.ResponseWriter.WriteHeader(code) }
 func (w *statusWriter) Write(b []byte) (int, error) { return w.ResponseWriter.Write(b) }
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
+	// SavedVariables can be large on established WoW installations. Keep a
+	// bounded request body while allowing normal multi-addon sync commits.
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		http.Error(w, err.Error(), 400)
 		return false
