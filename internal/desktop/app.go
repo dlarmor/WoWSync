@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 )
 
 // Config mirrors the local WoWSync client configuration.
@@ -30,6 +31,7 @@ type Config struct {
 
 // App serves the local desktop tray & maintenance GUI, reusing the remote SyncServer API.
 type App struct {
+	Update     atomic.Value
 	ConfigPath string
 }
 
@@ -106,6 +108,7 @@ func DetectWoWPaths() []string {
 // Handler returns the HTTP handler for the desktop maintenance UI and tray bridge.
 func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/update-status", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.Update.Load()) })
 	mux.HandleFunc("/", a.serveUI)
 	mux.HandleFunc("/api/tray", a.handleTray)
 	mux.HandleFunc("/api/config", a.handleConfig)
@@ -449,6 +452,15 @@ input,button{padding:8px 10px;margin:4px;border-radius:6px;border:1px solid #cbd
 button{background:#0f172a;color:#fff;cursor:pointer;border:none}
 pre{background:#f1f5f9;padding:12px;border-radius:6px;overflow:auto}</style></head>
 <body><h1>WoWSync 桌面托盘客户端</h1>
+<small id="updateStatus"></small>
+<script>
+async function showUpdate(){
+ const status=await (await fetch('/api/update-status',{cache:'no-store'})).json();
+ document.getElementById('updateStatus').textContent=status;
+ if(status && status.includes('正在检查')) setTimeout(showUpdate,2000);
+}
+showUpdate();
+</script>
 <div class="card"><h3>托盘状态</h3><pre id="tray">加载中...</pre><button onclick="refreshTray()">刷新状态</button></div>
 <div class="card"><h3>首次配置与 WoW 路径</h3>
 <input id="server" placeholder="服务端地址"><input id="space" placeholder="同步空间"><input id="device" placeholder="设备名"><input id="root" placeholder="WoW _retail_ 路径" style="width:320px">

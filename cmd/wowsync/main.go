@@ -10,6 +10,7 @@ import (
 	"github.com/dlarmor/WoWSync/internal/model"
 	"github.com/dlarmor/WoWSync/internal/scanner"
 	"github.com/dlarmor/WoWSync/internal/syncserver"
+	"github.com/dlarmor/WoWSync/internal/updater"
 	"io"
 	"net/http"
 	"net/url"
@@ -543,7 +544,12 @@ func updateCheck(args []string) {
 	manifest := f.String("manifest", "", "release manifest URL or local JSON path")
 	f.Parse(args)
 	if *manifest == "" {
-		fatal(fmt.Errorf("--manifest required"))
+		msg, e := updater.Run(version, "wowsync", false)
+		if e != nil {
+			fatal(e)
+		}
+		fmt.Println(msg)
+		return
 	}
 	var raw []byte
 	var err error
@@ -588,7 +594,12 @@ func selfUpdate(args []string) {
 	dryRun := f.Bool("dry-run", false, "verify manifest without replacing executable")
 	f.Parse(args)
 	if *manifest == "" {
-		fatal(fmt.Errorf("--manifest required"))
+		msg, e := updater.Run(version, "wowsync", !*dryRun)
+		if e != nil {
+			fatal(e)
+		}
+		fmt.Println(msg)
+		return
 	}
 	raw, err := readManifestOrAsset(*manifest)
 	if err != nil {

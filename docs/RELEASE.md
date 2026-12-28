@@ -30,19 +30,11 @@ make APP_VERSION=v1.0.0 package
 
 ## 3. 自动更新校验
 
-发布清单 `manifest.json` 格式：
-```json
-{
-  "version": "v1.0.0",
-  "url": "https://github.com/dlarmor/WoWSync/releases/tag/v1.0.0",
-  "sha256": {
-    "darwin-amd64": "...",
-    "linux-amd64": "...",
-    "windows-amd64": "..."
-  }
-}
-```
-客户端执行 `wowsync update-check --manifest <url-or-path>` 校验版本与平台 SHA256。
+首次使用需手动安装包含更新器的发行包。桌面客户端每次启动时后台检查 GitHub 最新稳定版，自动安装后需退出进程再启动。页面顶部显示状态。用 `wowsync-gui --auto-update=false` 关闭。开发版默认不检查。
+
+命令行执行 `wowsync update-check` 查看可用版本，执行 `wowsync self-update` 安装。加 `--dry-run` 可仅检查。两个客户端分别更新自身，服务端独立部署。旧版自定义清单仍通过 `--manifest` 指定。
+
+使用形如 `v1.2.3` 的稳定版标签。Release 在打包后执行 `python3 scripts/updates.py "$GITHUB_REF_NAME"`，将八个独立程序和 `updates.json` 上传到同一 Release。清单包含 version 和以文件名为键的 sha256 映射。客户端需要能匿名访问 GitHub Releases，并对程序所在目录有写权限。仅安装更高版本。校验依赖同一发布源，尚无独立签名。Windows 保留上一版为 .previous。
 
 ## 4. 正式 WoW 路径验证与日志诊断
 

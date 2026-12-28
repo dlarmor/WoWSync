@@ -30,6 +30,9 @@ jobs:
         working-directory: dist
         run: sha256sum -c SHA256SUMS
 
+      - name: Prepare client updates
+        run: python3 scripts/updates.py "$GITHUB_REF_NAME"
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,7 +40,7 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             --title "WoWSync ${GITHUB_REF_NAME}" \
             --generate-notes \
-            dist/*.tar.gz dist/*.zip dist/SHA256SUMS
+            dist/*
 
   container:
     runs-on: ubuntu-latest
