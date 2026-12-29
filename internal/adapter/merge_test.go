@@ -71,3 +71,57 @@ func TestMergeSavedInstancesProtectsToonsAndChecksSchema(t *testing.T) {
 		t.Fatalf("expected ErrIncompatibleSchema, got %v", err)
 	}
 }
+
+func TestRealisticOneWoWExportDropsMachineAndHistoryData(t *testing.T) {
+	remote := `OneWoWDB = {
+	["schemaVersion"] = 2,
+	["version"] = "4.8.1",
+	["deviceCache"] = { ["machine"] = "MacBook-Pro", ["gpu"] = "Apple" },
+	["lastLogin"] = 1700000000,
+	["profiles"] = { ["Default"] = { ["scale"] = 1.1, ["theme"] = "dark" } },
+	["modules"] = { ["map"] = { ["zoom"] = 3 } },
+	["history"] = { ["2026-12-29"] = { ["events"] = 5000 } },
+}`
+	normalized, report, err := MergeSavedVariables("OneWoW", model.Account, "", remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"deviceCache", "lastLogin", "history", "schemaVersion", "version"} {
+		if strings.Contains(normalized, forbidden) {
+			t.Fatalf("normalization retained %s:\n%s", forbidden, normalized)
+		}
+	}
+	for _, required := range []string{"profiles", "modules", "scale", "theme"} {
+		if !strings.Contains(normalized, required) {
+			t.Fatalf("normalization dropped %s:\n%s", required, normalized)
+		}
+	}
+	if len(report.SkippedFields) == 0 {
+		t.Fatal("expected skipped fields in report")
+	}
+}
+
+func TestRealisticSavedInstancesExportDropsHistoryAndKeepsIndicators(t *testing.T) {
+	remote := `SavedInstancesDB = {
+	["DBVersion"] = 12,
+	["Toons"] = { ["Mage - Area52"] = { ["Level"] = 80 } },
+	["Indicators"] = { ["Daily"] = { ["Text"] = "4/4" } },
+	["Progress"] = { ["Raid"] = { ["Normal"] = 7 } },
+	["History"] = { ["2026-12-29"] = { ["Raid"] = { ["Boss"] = true } } },
+	["WeeklyResetTime"] = 1700000000,
+}`
+	normalized, _, err := MergeSavedVariables("SavedInstances", model.Account, "", remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{"Indicators", "Progress", "4/4"} {
+		if !strings.Contains(normalized, required) {
+			t.Fatalf("missing %s:\n%s", required, normalized)
+		}
+	}
+	for _, forbidden := range []string{"History", "WeeklyResetTime", "Toons", "Mage - Area52"} {
+		if strings.Contains(normalized, forbidden) {
+			t.Fatalf("normalization retained %s:\n%s", forbidden, normalized)
+		}
+	}
+}
