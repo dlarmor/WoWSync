@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/dlarmor/WoWSync/internal/adapter"
 	"github.com/dlarmor/WoWSync/internal/macro"
 	"github.com/dlarmor/WoWSync/internal/model"
 	"github.com/dlarmor/WoWSync/internal/scanner"
@@ -155,14 +156,22 @@ func doPush(args []string) error {
 	}
 	files := []syncserver.File{}
 	for _, x := range inv.Files {
-		if x.Size > 8<<20 {
-			return fmt.Errorf("saved variable %s is %.1f MiB and exceeds the 8 MiB safety limit; large plugin data is not uploaded automatically", x.Path, float64(x.Size)/(1<<20))
-		}
 		b, e := os.ReadFile(filepath.Join(c.Root, x.Path))
 		if e != nil {
 			return e
 		}
-		files = append(files, syncserver.File{Path: x.Path, Addon: x.Addon, Scope: x.Scope, Content: string(b), Hash: x.Sha256})
+		// Built-in adapters strip caches, history and protected metadata before
+		// upload. Unknown addons retain the complete SavedVariables file.
+		if match, ok := adapter.Match(x.Addon); ok {
+			if normalized, _, ne := adapter.MergeSavedVariables(match.Addon, x.Scope, "", string(b)); ne == nil {
+				b = []byte(normalized)
+			}
+		}
+		if int64(len(b)) > 8<<20 {
+			return fmt.Errorf("saved variable %s is %.1f MiB and exceeds the 8 MiB safety limit; large plugin data is not uploaded automatically", x.Path, float64(x.Size)/(1<<20))
+		}
+		h := sha256.Sum256(b)
+		files = append(files, syncserver.File{Path: x.Path, Addon: x.Addon, Scope: x.Scope, Content: string(b), Hash: hex.EncodeToString(h[:])})
 	}
 	// Macros are versioned alongside addon configuration, preserving account/character scope.
 	macros, e := macro.Scan(c.Root)
