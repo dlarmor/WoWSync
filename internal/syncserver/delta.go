@@ -264,6 +264,8 @@ type OfflineQueue struct {
 	ChunkSize int
 }
 
+const MaxOfflineQueueBytes int64 = 64 << 20
+
 func (q OfflineQueue) path() string { return filepath.Join(q.Root, ".wowsync-queue.json") }
 
 func (q OfflineQueue) List() ([]QueuedSync, error) {
@@ -285,6 +287,9 @@ func (q OfflineQueue) save(items []QueuedSync) error {
 	b, err := json.MarshalIndent(items, "", "  ")
 	if err != nil {
 		return err
+	}
+	if int64(len(b)) > MaxOfflineQueueBytes {
+		return fmt.Errorf("offline queue exceeds %d MiB, refusing to save; reduce large plugin data or sync when server is available", MaxOfflineQueueBytes>>20)
 	}
 	tmp := q.path() + ".tmp"
 	if err := os.WriteFile(tmp, b, 0600); err != nil {
