@@ -17,7 +17,6 @@ build-linux:
 	mkdir -p $(BIN_DIR)/linux-amd64
 	GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/linux-amd64/wowsync ./cmd/wowsync
 	GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/linux-amd64/wowsync-server ./cmd/wowsync-server
-	GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/linux-amd64/wowsync-gui ./cmd/wowsync-gui
 
 build-darwin:
 	mkdir -p $(BIN_DIR)/darwin-amd64
@@ -35,7 +34,6 @@ build-windows:
 	mkdir -p $(BIN_DIR)/windows-amd64
 	GOOS=windows GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/windows-amd64/wowsync.exe ./cmd/wowsync
 	GOOS=windows GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/windows-amd64/wowsync-server.exe ./cmd/wowsync-server
-	GOOS=windows GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/windows-amd64/wowsync-gui.exe ./cmd/wowsync-gui
 
 build-all: build-linux build-darwin build-darwin-arm64 build-windows
 

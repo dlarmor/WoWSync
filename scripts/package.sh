@@ -28,6 +28,8 @@ for plat in linux-amd64 darwin-amd64 darwin-arm64 windows-amd64; do
 <key>CFBundleShortVersionString</key><string>${VERSION#v}</string>
 </dict></plist>
 PLIST
+  elif [[ "$plat" == windows-amd64 ]]; then
+    :
   fi
   cp README.md docs/RELEASE.md "$stage/"
   if [[ "$plat" == "windows-amd64" ]]; then
