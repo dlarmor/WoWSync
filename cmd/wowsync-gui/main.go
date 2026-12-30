@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"flag"
 	"github.com/dlarmor/WoWSync/internal/desktop"
+	"github.com/dlarmor/WoWSync/internal/logging"
 	"github.com/dlarmor/WoWSync/internal/updater"
 	"github.com/getlantern/systray"
 	"log"
@@ -19,6 +20,11 @@ var version = "dev"
 var trayIcon []byte
 
 func main() {
+	if closer, err := logging.Setup(); err != nil {
+		log.Printf("日志初始化失败: %v", err)
+	} else {
+		defer closer.Close()
+	}
 	auto := flag.Bool("auto-update", true, "install stable updates on startup")
 	addr := flag.String("addr", "127.0.0.1:8788", "local desktop UI listen address")
 	noOpen := flag.Bool("no-open", false, "do not auto-open browser")
