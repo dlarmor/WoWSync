@@ -167,7 +167,19 @@ func doPush(args []string) error {
 			return fmt.Errorf("saved variable %s is %.1f MiB and exceeds the 8 MiB safety limit; large plugin data is not uploaded automatically", x.Path, float64(x.Size)/(1<<20))
 		}
 		h := sha256.Sum256(b)
-		files = append(files, syncserver.File{Path: x.Path, Addon: x.Addon, Scope: x.Scope, Content: string(b), Hash: hex.EncodeToString(h[:])})
+		key := x.Path
+		parts := strings.Split(filepath.ToSlash(x.Path), "/")
+		if x.Scope == model.Account {
+			key = "plugin:" + strings.ToLower(x.Addon) + ":public"
+		} else if x.Scope == model.Character {
+			for i, part := range parts {
+				if strings.EqualFold(part, "Realm") && i+2 < len(parts) {
+					key = "plugin:" + strings.ToLower(x.Addon) + ":character:" + parts[i+1] + ":" + parts[i+2]
+					break
+				}
+			}
+		}
+		files = append(files, syncserver.File{Path: x.Path, Addon: x.Addon, Scope: x.Scope, SyncKey: key, Content: string(b), Hash: hex.EncodeToString(h[:])})
 	}
 	// Macros are versioned alongside addon configuration, preserving account/character scope.
 	macros, e := macro.Scan(c.Root)

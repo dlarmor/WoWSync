@@ -134,6 +134,38 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 			return snap, err
 		}
 	}
+	// Public plugin configuration is projected to every local account copy.
+	for _, f := range v.Files {
+		if f.SyncKey == "" || !strings.HasSuffix(f.SyncKey, ":public") {
+			continue
+		}
+		var targets []string
+		_ = filepath.Walk(root, func(p string, info os.FileInfo, e error) error {
+			if e != nil || info == nil || info.IsDir() {
+				return e
+			}
+			rel, _ := filepath.Rel(root, p)
+			low := strings.ToLower(filepath.ToSlash(rel))
+			if strings.Contains(low, "/account/") && strings.Contains(low, "/savedvariables/") && strings.EqualFold(filepath.Base(p), f.Addon+filepath.Ext(f.Path)) {
+				targets = append(targets, rel)
+			}
+			return nil
+		})
+		for _, rel := range targets {
+			dst := filepath.Join(root, rel)
+			content, e := resolveApplyContent(dst, f)
+			if e != nil {
+				return snap, e
+			}
+			tmp := dst + ".wowsync.tmp"
+			if e = os.WriteFile(tmp, []byte(content), 0600); e != nil {
+				return snap, e
+			}
+			if e = os.Rename(tmp, dst); e != nil {
+				return snap, e
+			}
+		}
+	}
 	if deleteMissing {
 		deleted, err := deleteManagedMissing(root, desired)
 		if err != nil {

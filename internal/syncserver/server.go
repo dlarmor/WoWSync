@@ -25,6 +25,7 @@ type File struct {
 	Content  string      `json:"content"`
 	Hash     string      `json:"hash"`
 	BlobHash string      `json:"blobHash,omitempty"`
+	SyncKey  string      `json:"syncKey,omitempty"`
 }
 type Version struct {
 	ID        string            `json:"id"`
@@ -47,41 +48,41 @@ type Space struct {
 	Members map[string]string `json:"members"`
 }
 type Store struct {
-	mu           sync.Mutex
-	versions     map[string][]Version
-	latest       map[string]Version
-	Path         string
-	Token        string
-	Users        map[string]User        `json:"users"`
-	Spaces       map[string]Space       `json:"spaces"`
-	Tokens       map[string]string      `json:"tokens"`
-	TokenRecords map[string]TokenRecord `json:"tokenRecords,omitempty"`
-	RefreshIndex map[string]string      `json:"refreshIndex,omitempty"`
+	mu             sync.Mutex
+	versions       map[string][]Version
+	latest         map[string]Version
+	Path           string
+	Token          string
+	Users          map[string]User          `json:"users"`
+	Spaces         map[string]Space         `json:"spaces"`
+	Tokens         map[string]string        `json:"tokens"`
+	TokenRecords   map[string]TokenRecord   `json:"tokenRecords,omitempty"`
+	RefreshIndex   map[string]string        `json:"refreshIndex,omitempty"`
 	Devices        map[string]Device        `json:"devices,omitempty"`
 	Invites        map[string]Invite        `json:"invites,omitempty"`
 	RecoveryTokens map[string]RecoveryToken `json:"recoveryTokens,omitempty"`
 	Chunks         map[string]string        `json:"chunks,omitempty"`
-	reqCount     atomic.Int64           `json:"-"`
-	errCount     atomic.Int64           `json:"-"`
-	sem          chan struct{}          `json:"-"`
-	backend      Persistence            `json:"-"`
+	reqCount       atomic.Int64             `json:"-"`
+	errCount       atomic.Int64             `json:"-"`
+	sem            chan struct{}            `json:"-"`
+	backend        Persistence              `json:"-"`
 }
 
 func NewStore() *Store {
 	return &Store{
-		versions:     map[string][]Version{},
-		latest:       map[string]Version{},
-		Users:        map[string]User{},
-		Spaces:       map[string]Space{},
-		Tokens:       map[string]string{},
-		TokenRecords: map[string]TokenRecord{},
-		RefreshIndex: map[string]string{},
+		versions:       map[string][]Version{},
+		latest:         map[string]Version{},
+		Users:          map[string]User{},
+		Spaces:         map[string]Space{},
+		Tokens:         map[string]string{},
+		TokenRecords:   map[string]TokenRecord{},
+		RefreshIndex:   map[string]string{},
 		Devices:        map[string]Device{},
 		Invites:        map[string]Invite{},
 		RecoveryTokens: map[string]RecoveryToken{},
 		Chunks:         map[string]string{},
-		sem:          make(chan struct{}, 64),
-		backend:      MemoryPersistence{},
+		sem:            make(chan struct{}, 64),
+		backend:        MemoryPersistence{},
 	}
 }
 func NewPersistentStore(path, token string) *Store {
@@ -346,23 +347,40 @@ func (s *Store) commit(w http.ResponseWriter, r *http.Request) {
 	cur := s.latest[in.Space]
 	conflicts := []string{}
 	for _, f := range in.Files {
-		if h := curHash(cur.Files, f.Path); h != "" && in.Base[f.Path] != "" && h != in.Base[f.Path] && h != f.Hash {
-			conflicts = append(conflicts, f.Path)
+		if h := curHash(cur.Files, fileKey(f)); h != "" && in.Base[fileKey(f)] != "" && h != in.Base[fileKey(f)] && h != f.Hash {
+			conflicts = append(conflicts, fileKey(f))
 		}
 	}
 	if len(conflicts) > 0 {
 		writeJSON(w, map[string]any{"ok": false, "conflicts": conflicts})
 		return
 	}
-	v := Version{ID: time.Now().UTC().Format("20060102T150405.000000000Z"), Space: in.Space, Device: in.Device, Base: in.Base, Files: in.Files, CreatedAt: time.Now().UTC()}
+	dedup := make([]File, 0, len(in.Files))
+	seen := map[string]bool{}
+	for _, f := range in.Files {
+		k := fileKey(f)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		dedup = append(dedup, f)
+	}
+	v := Version{ID: time.Now().UTC().Format("20060102T150405.000000000Z"), Space: in.Space, Device: in.Device, Base: in.Base, Files: dedup, CreatedAt: time.Now().UTC()}
 	s.versions[in.Space] = append(s.versions[in.Space], v)
 	s.latest[in.Space] = v
 	s.persist()
 	writeJSON(w, map[string]any{"ok": true, "version": v})
 }
+func fileKey(f File) string {
+	if f.SyncKey != "" {
+		return f.SyncKey
+	}
+	return f.Path
+}
+
 func curHash(fs []File, p string) string {
 	for _, f := range fs {
-		if f.Path == p {
+		if fileKey(f) == p {
 			return f.Hash
 		}
 	}
