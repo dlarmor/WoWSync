@@ -115,6 +115,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("/api/login", a.handleLogin)
 	mux.HandleFunc("/api/detect-wow", a.handleDetectWoW)
 	mux.HandleFunc("/api/history", a.handleHistory)
+	mux.HandleFunc("/api/remote", a.handleRemote)
+	mux.HandleFunc("/api/supported", a.handleSupported)
 	mux.HandleFunc("/api/push", a.handlePush)
 	mux.HandleFunc("/api/pull", a.handlePull)
 	mux.HandleFunc("/api/rollback", a.handleRollback)
@@ -295,6 +297,19 @@ func (a *App) handleHistory(w http.ResponseWriter, r *http.Request) {
 	a.proxyGet(w, "/v1/sync/history?space="+c.Space)
 }
 
+func (a *App) handleRemote(w http.ResponseWriter, r *http.Request) {
+	c := a.loadConfig()
+	a.proxyGet(w, "/v1/sync/download?space="+c.Space)
+}
+
+func (a *App) handleSupported(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"plugins": []map[string]any{
+		{"name": "OneWoW", "files": []string{"OneWoW.lua"}, "mode": "field-level merge"},
+		{"name": "SavedInstances", "files": []string{"SavedInstances.lua"}, "mode": "field-level merge"},
+		{"name": "WoW macros", "files": []string{"macros-cache.txt"}, "mode": "scoped sync"},
+	}})
+}
+
 func (a *App) handlePush(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		http.Error(w, "method", http.StatusMethodNotAllowed)
@@ -469,7 +484,7 @@ showUpdate();
 <input id="user" placeholder="用户 ID"><input id="password" type="password" placeholder="密码"><input id="token" type="password" placeholder="或直接填 API Key">
 <button onclick="login()">登录</button></div>
 <div class="card"><h3>同步、冲突与历史回滚</h3>
-<button onclick="pushNow()">立即上传</button><button onclick="pullNow()">拉取应用</button><button onclick="loadHistory()">查看历史</button><button onclick="loadSnaps()">本地快照</button>
+<button onclick="pushNow()">立即上传</button><button onclick="pullNow()">拉取应用</button><button onclick="loadRemote()">远程内容</button><button onclick="loadSupported()">支持的插件</button><button onclick="loadHistory()">查看历史</button><button onclick="loadSnaps()">本地快照</button>
 <br><input id="ver" placeholder="回滚版本 ID"><button onclick="rollbackVer()">回滚远端版本</button>
 <input id="snap" placeholder="本地快照目录" style="width:300px"><button onclick="restoreSnap()">恢复本地快照</button>
 <pre id="out">就绪</pre></div>
@@ -484,6 +499,8 @@ async function login(){out.textContent=JSON.stringify(await api('/api/login',{me
 async function pushNow(){out.textContent=JSON.stringify(await api('/api/push',{method:'POST'}),null,2);refreshTray()}
 async function pullNow(){out.textContent=JSON.stringify(await api('/api/pull',{method:'POST'}),null,2);refreshTray()}
 async function loadHistory(){out.textContent=JSON.stringify(await api('/api/history'),null,2)}
+async function loadRemote(){out.textContent=JSON.stringify(await api('/api/remote'),null,2)}
+async function loadSupported(){out.textContent=JSON.stringify(await api('/api/supported'),null,2)}
 async function loadSnaps(){out.textContent=JSON.stringify(await api('/api/snapshots'),null,2)}
 async function rollbackVer(){out.textContent=JSON.stringify(await api('/api/rollback',{method:'POST',body:JSON.stringify({version:ver.value})}),null,2)}
 async function restoreSnap(){out.textContent=JSON.stringify(await api('/api/snapshots/restore',{method:'POST',body:JSON.stringify({snapshot:snap.value})}),null,2)}
