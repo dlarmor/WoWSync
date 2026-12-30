@@ -509,11 +509,23 @@ func watch(args []string) {
 	if *marker == "" {
 		*marker = filepath.Join(c.Root, ".wowsync-game-running")
 	}
+	var previous string
 	run := func() {
+		inv, err := scanner.Scan(c.Root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "watch scan:", err)
+			return
+		}
+		sigBytes, _ := json.Marshal(inv.Files)
+		sig := string(sigBytes)
+		if sig == previous {
+			return
+		}
 		if _, e := os.Stat(*marker); e == nil {
 			fmt.Fprintln(os.Stderr, "WoW appears to be running, skipping sync")
 			return
 		}
+		previous = sig
 		if e := doPush(nil); e != nil {
 			fmt.Fprintln(os.Stderr, "sync skipped:", e)
 		} else {
