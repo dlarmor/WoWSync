@@ -33,6 +33,11 @@ func Match(addon string) (Rule, bool) {
 			}
 		}
 	}
+	// OneWoW publishes modules as OneWoW_<Module>.lua. Treat every
+	// module with that namespace as part of the supported OneWoW family.
+	if strings.HasPrefix(low, "onewow_") {
+		return Builtins["OneWoW"], true
+	}
 	return Rule{}, false
 }
 

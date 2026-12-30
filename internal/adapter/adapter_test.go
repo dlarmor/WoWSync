@@ -20,3 +20,11 @@ func TestUnknownAddon(t *testing.T) {
 		t.Fatal("unexpected match")
 	}
 }
+
+func TestMatchAllOneWoWModules(t *testing.T) {
+	for _, name := range []string{"OneWoW_DirectDeposit", "OneWoW_Trackers", "OneWoW_NewModule"} {
+		if rule, ok := Match(name); !ok || rule.Addon != "OneWoW" {
+			t.Fatalf("%s was not recognized as OneWoW", name)
+		}
+	}
+}
