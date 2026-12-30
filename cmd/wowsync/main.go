@@ -171,7 +171,8 @@ func doPush(args []string) error {
 			return e
 		}
 		if int64(len(b)) > 8<<20 {
-			return fmt.Errorf("saved variable %s is %.1f MiB and exceeds the 8 MiB safety limit; large plugin data is not uploaded automatically", x.Path, float64(x.Size)/(1<<20))
+			fmt.Fprintf(os.Stderr, "skipping large saved variable %s (%.1f MiB)\n", x.Path, float64(x.Size)/(1<<20))
+			continue
 		}
 		h := sha256.Sum256(b)
 		key := x.Path

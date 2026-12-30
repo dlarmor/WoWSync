@@ -18,7 +18,13 @@ func Scan(root string) (model.Inventory, error) {
 		if err != nil {
 			return err
 		}
-		if info.IsDir() || !strings.HasSuffix(strings.ToLower(path), ".lua") {
+		if info.IsDir() {
+			if info.Name() == ".wowsync-snapshots" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(path), ".lua") {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, path)

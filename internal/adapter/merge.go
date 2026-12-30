@@ -130,7 +130,9 @@ func MergeSavedVariables(addon string, scope model.Scope, localLua, remoteLua st
 		}
 		if locTable == nil {
 			locTable = &LuaTable{}
-			localSV.Order = append(localSV.Order, varName)
+			if !exists {
+				localSV.Order = append(localSV.Order, varName)
+			}
 		}
 
 		for _, entry := range remTable.Entries {
