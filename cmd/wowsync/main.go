@@ -156,16 +156,12 @@ func doPush(args []string) error {
 	}
 	files := []syncserver.File{}
 	for _, x := range inv.Files {
+		if _, ok := adapter.Match(x.Addon); !ok {
+			continue
+		}
 		b, e := os.ReadFile(filepath.Join(c.Root, x.Path))
 		if e != nil {
 			return e
-		}
-		// Built-in adapters strip caches, history and protected metadata before
-		// upload. Unknown addons retain the complete SavedVariables file.
-		if match, ok := adapter.Match(x.Addon); ok {
-			if normalized, _, ne := adapter.MergeSavedVariables(match.Addon, x.Scope, "", string(b)); ne == nil {
-				b = []byte(normalized)
-			}
 		}
 		if int64(len(b)) > 8<<20 {
 			return fmt.Errorf("saved variable %s is %.1f MiB and exceeds the 8 MiB safety limit; large plugin data is not uploaded automatically", x.Path, float64(x.Size)/(1<<20))
