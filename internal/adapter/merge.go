@@ -36,6 +36,13 @@ var Policies = map[string]MergePolicy{
 		AccountWhitelist: map[string]bool{
 			"profiles": true,
 			"settings": true,
+			"global":   true,
+			"classes":  true,
+			"specs":    true,
+			"presets":  true,
+			"chars":    true,
+			"realms":   true,
+			"factions": true,
 			"ui":       true,
 			"modules":  true,
 			"filters":  true,
@@ -159,14 +166,6 @@ func MergeSavedVariables(addon string, scope model.Scope, localLua, remoteLua st
 
 func migrateLegacyFields(addon string, t *LuaTable, report *MergeReport) {
 	switch addon {
-	case "OneWoW":
-		if globalVal, ok := t.Get("global"); ok {
-			if _, hasSettings := t.Get("settings"); !hasSettings {
-				t.Set("settings", cloneLuaValue(globalVal))
-				report.MigratedFields = append(report.MigratedFields, "global->settings")
-			}
-			t.Delete("global")
-		}
 	case "SavedInstances":
 		if hints, ok := t.Get("ShowHints"); ok {
 			var tt *LuaTable

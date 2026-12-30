@@ -37,11 +37,24 @@ func Scan(root string) (model.Inventory, error) {
 			return e
 		}
 		scope := model.Unknown
-		if strings.Contains(low, "/account/") && !strings.Contains(low, "/realm/") {
-			scope = model.Account
-		}
-		if strings.Contains(low, "/realm/") {
-			scope = model.Character
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		for i, part := range parts {
+			if strings.EqualFold(part, "Account") && i+2 < len(parts) {
+				for j := i + 2; j < len(parts); j++ {
+					if strings.EqualFold(parts[j], "SavedVariables") {
+						if j >= i+4 {
+							scope = model.Character
+						} else if j == i+2 {
+							scope = model.Account
+						}
+						break
+					}
+					if j > i+4 {
+						break
+					}
+				}
+				break
+			}
 		}
 		addon := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		out.Files = append(out.Files, model.File{Path: rel, Addon: addon, Scope: scope, Sha256: hex.EncodeToString(h.Sum(nil)), Size: n})

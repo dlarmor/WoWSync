@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestMergeOneWoWAccountAndMigration(t *testing.T) {
+func TestMergeOneWoWAccountPreservesGlobal(t *testing.T) {
 	localLua := `OneWoWDB = {
 	["schemaVersion"] = 2,
 	["deviceCache"] = { ["gpu"] = "M3" },
@@ -29,7 +29,7 @@ func TestMergeOneWoWAccountAndMigration(t *testing.T) {
 		t.Fatalf("protected deviceCache overwritten:\n%s", merged)
 	}
 	if !strings.Contains(merged, `["autoRepair"] = true`) {
-		t.Fatalf("legacy global->settings migration missing:\n%s", merged)
+		t.Fatalf("global config missing:\n%s", merged)
 	}
 	if !strings.Contains(merged, `["scale"] = 1.15`) {
 		t.Fatalf("whitelisted profile not merged:\n%s", merged)
@@ -37,8 +37,8 @@ func TestMergeOneWoWAccountAndMigration(t *testing.T) {
 	if strings.Contains(merged, "Stormrage-Jaina") {
 		t.Fatalf("character-scoped field leaked into account merge:\n%s", merged)
 	}
-	if len(rep.MigratedFields) != 1 || rep.MigratedFields[0] != "global->settings" {
-		t.Fatalf("unexpected migrated fields: %+v", rep.MigratedFields)
+	if len(rep.MigratedFields) != 0 {
+		t.Fatalf("unexpected migration: %+v", rep.MigratedFields)
 	}
 }
 

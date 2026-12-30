@@ -20,7 +20,7 @@ type MatchResult struct {
 }
 
 var Builtins = map[string]Rule{
-	"OneWoW":         {Addon: "OneWoW", Names: []string{"onewow", "onewowcore", "onewow_core"}, SharedScopes: []model.Scope{model.Account, model.Character}, Protected: []string{"version", "schema"}},
+	"OneWoW":         {Addon: "OneWoW", Names: []string{"onewow", "onewowcore", "onewow_core", "onewow_db", "onewow_directdeposit", "onewow_trackers", "onewow_characters"}, SharedScopes: []model.Scope{model.Account, model.Character}, Protected: []string{"version", "schema"}},
 	"SavedInstances": {Addon: "SavedInstances", Names: []string{"savedinstances", "savedinstancesdb"}, SharedScopes: []model.Scope{model.Account, model.Character}, Protected: []string{"char", "realm"}},
 }
 
@@ -42,18 +42,27 @@ func Resolve(path, addon string) (MatchResult, bool) {
 	if !ok {
 		return MatchResult{}, false
 	}
-	low := strings.ToLower(filepath.ToSlash(path))
+	parts := strings.Split(filepath.ToSlash(path), "/")
 	scope := model.Unknown
-	if strings.Contains(low, "/account/") && !strings.Contains(low, "/realm/") {
-		scope = model.Account
-	}
-	if strings.Contains(low, "/realm/") || strings.Contains(low, "/character/") {
-		scope = model.Character
+	for i, part := range parts {
+		if strings.EqualFold(part, "Account") && i+2 < len(parts) {
+			for j := i + 2; j < len(parts); j++ {
+				if strings.EqualFold(parts[j], "SavedVariables") {
+					if j >= i+4 {
+						scope = model.Character
+					} else if j == i+2 {
+						scope = model.Account
+					}
+					break
+				}
+				if j > i+4 {
+					break
+				}
+			}
+			break
+		}
 	}
 	module := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	if i := strings.Index(strings.ToLower(module), strings.ToLower(r.Addon)); i >= 0 {
-		module = module[i:]
-	}
 	share := scope == model.Account || scope == model.Character
 	return MatchResult{Rule: r, Module: module, Scope: scope, Shareable: share}, true
 }

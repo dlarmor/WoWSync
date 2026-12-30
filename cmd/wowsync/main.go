@@ -173,8 +173,8 @@ func doPush(args []string) error {
 			key = "plugin:" + strings.ToLower(x.Addon) + ":public"
 		} else if x.Scope == model.Character {
 			for i, part := range parts {
-				if strings.EqualFold(part, "Realm") && i+2 < len(parts) {
-					key = "plugin:" + strings.ToLower(x.Addon) + ":character:" + parts[i+1] + ":" + parts[i+2]
+				if strings.EqualFold(part, "Account") && i+4 < len(parts) && strings.EqualFold(parts[i+4], "SavedVariables") {
+					key = "plugin:" + strings.ToLower(x.Addon) + ":character:" + parts[i+2] + ":" + parts[i+3]
 					break
 				}
 			}

@@ -146,7 +146,7 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 			}
 			rel, _ := filepath.Rel(root, p)
 			low := strings.ToLower(filepath.ToSlash(rel))
-			if !strings.Contains(low, "/realm/") || !strings.Contains(low, "/savedvariables/") || !strings.EqualFold(filepath.Base(p), f.Addon+filepath.Ext(f.Path)) {
+			if !strings.Contains(low, "/account/") || !strings.Contains(low, "/savedvariables/") || !strings.EqualFold(filepath.Base(p), f.Addon+filepath.Ext(f.Path)) {
 				return nil
 			}
 			parts := strings.Split(filepath.ToSlash(rel), "/")
