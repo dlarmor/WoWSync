@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/dlarmor/WoWSync/internal/macro"
 	"github.com/dlarmor/WoWSync/internal/model"
+	"github.com/dlarmor/WoWSync/internal/notify"
 	"github.com/dlarmor/WoWSync/internal/scanner"
 	"github.com/dlarmor/WoWSync/internal/syncserver"
 	"io"
@@ -311,6 +312,7 @@ func (a *App) handleSupported(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handlePush(w http.ResponseWriter, r *http.Request) {
+	_ = notify.Send("WoWSync", "开始同步")
 	if r.Method != "POST" {
 		http.Error(w, "method", http.StatusMethodNotAllowed)
 		return
@@ -353,13 +355,20 @@ func (a *App) handlePush(w http.ResponseWriter, r *http.Request) {
 	v, conf, err := client.Commit(c.Space, c.Device, nil, files)
 	if err != nil {
 		_, _ = (syncserver.OfflineQueue{Root: c.Root}).Enqueue(c.Space, c.Device, nil, files)
+		_ = notify.Send("WoWSync", "同步失败，已加入离线队列")
 		writeJSON(w, http.StatusAccepted, map[string]any{"queued": true, "error": err.Error()})
 		return
+	}
+	if len(conf) > 0 {
+		_ = notify.Send("WoWSync", "同步完成，但存在冲突")
+	} else {
+		_ = notify.Send("WoWSync", "同步成功")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"version": v, "conflicts": conf})
 }
 
 func (a *App) handlePull(w http.ResponseWriter, r *http.Request) {
+	_ = notify.Send("WoWSync", "开始同步")
 	if r.Method != "POST" {
 		http.Error(w, "method", http.StatusMethodNotAllowed)
 		return
@@ -379,6 +388,7 @@ func (a *App) handlePull(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	_ = notify.Send("WoWSync", "同步成功")
 	writeJSON(w, http.StatusOK, map[string]any{"version": v.ID, "snapshot": snap})
 }
 
