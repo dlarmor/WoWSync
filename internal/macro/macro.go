@@ -34,7 +34,13 @@ func Scan(root string) (Inventory, error) {
 		if e != nil {
 			return e
 		}
-		if info.IsDir() || strings.ToLower(filepath.Base(path)) != "macros-cache.txt" {
+		if info.IsDir() {
+			if info.Name() == ".wowsync-snapshots" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.ToLower(filepath.Base(path)) != "macros-cache.txt" {
 			return nil
 		}
 		rel, e := filepath.Rel(root, path)
