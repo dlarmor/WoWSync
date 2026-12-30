@@ -151,8 +151,8 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 			}
 			parts := strings.Split(filepath.ToSlash(rel), "/")
 			for i, part := range parts {
-				if strings.EqualFold(part, "Realm") && i+2 < len(parts) {
-					key := "plugin:" + strings.ToLower(f.Addon) + ":character:" + parts[i+1] + ":" + parts[i+2]
+				if strings.EqualFold(part, "Account") && i+4 < len(parts) && strings.EqualFold(parts[i+4], "SavedVariables") {
+					key := "plugin:" + strings.ToLower(f.Addon) + ":character:" + parts[i+2] + ":" + parts[i+3]
 					if key == f.SyncKey {
 						targets = append(targets, rel)
 					}
