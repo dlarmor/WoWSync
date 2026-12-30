@@ -28,7 +28,7 @@ jobs:
 
       - name: Verify package checksums
         working-directory: dist
-        run: sha256sum -c SHA256SUMS
+        run: shasum -a 256 -c SHA256SUMS
 
       - name: Prepare client updates
         run: python3 scripts/updates.py "$GITHUB_REF_NAME"
