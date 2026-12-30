@@ -102,6 +102,16 @@ func walkManagedFiles(root string, fn func(rel string) error) error {
 	})
 }
 
+func isAccountSavedVariablesPath(rel string) bool {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	for i, part := range parts {
+		if strings.EqualFold(part, "Account") {
+			return i+2 < len(parts) && strings.EqualFold(parts[i+2], "SavedVariables")
+		}
+	}
+	return false
+}
+
 // Apply writes a downloaded version below root after creating a recoverable snapshot.
 func Apply(root string, v Version) (string, error) { return ApplyWithDeletes(root, v, false) }
 
@@ -145,8 +155,7 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 				return e
 			}
 			rel, _ := filepath.Rel(root, p)
-			low := strings.ToLower(filepath.ToSlash(rel))
-			if !strings.Contains(low, "/account/") || !strings.Contains(low, "/savedvariables/") || !strings.EqualFold(filepath.Base(p), f.Addon+filepath.Ext(f.Path)) {
+			if !isAccountSavedVariablesPath(rel) || !strings.EqualFold(filepath.Base(p), f.Addon+filepath.Ext(f.Path)) {
 				return nil
 			}
 			parts := strings.Split(filepath.ToSlash(rel), "/")
@@ -187,8 +196,7 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 				return e
 			}
 			rel, _ := filepath.Rel(root, p)
-			low := strings.ToLower(filepath.ToSlash(rel))
-			if strings.Contains(low, "/account/") && strings.Contains(low, "/savedvariables/") && strings.EqualFold(filepath.Base(p), f.Addon+filepath.Ext(f.Path)) {
+			if isAccountSavedVariablesPath(rel) && strings.EqualFold(filepath.Base(p), f.Addon+filepath.Ext(f.Path)) {
 				targets = append(targets, rel)
 			}
 			return nil
@@ -241,10 +249,10 @@ func resolveApplyContent(dst string, f File) (string, error) {
 		return f.Content, nil
 	}
 	addonName := f.Addon
-	if addonName == "" {
-		if rule, ok := adapter.Match(f.Path); ok {
-			addonName = rule.Addon
-		}
+	if rule, ok := adapter.Match(addonName); ok {
+		addonName = rule.Addon
+	} else if rule, ok := adapter.Match(f.Path); ok {
+		addonName = rule.Addon
 	}
 	if _, ok := adapter.Policies[addonName]; !ok {
 		return f.Content, nil

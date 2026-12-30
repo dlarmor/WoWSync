@@ -198,6 +198,10 @@ func doPush(args []string) error {
 		h := sha256.Sum256(b)
 		files = append(files, syncserver.File{Path: x.Path, Addon: "macros", Scope: scope, Content: string(b), Hash: hex.EncodeToString(h[:])})
 	}
+	files, e = mergePublicPluginFiles(files)
+	if e != nil {
+		return e
+	}
 	q := syncserver.OfflineQueue{Root: c.Root}
 	client := syncserver.Client{BaseURL: strings.TrimRight(c.Server, "/"), Token: c.Token}
 	// First flush any previously queued offline versions.
@@ -238,6 +242,32 @@ func pull(args []string) {
 	}
 	fmt.Printf("applied %s snapshot=%s\n", v.ID, snap)
 }
+func mergePublicPluginFiles(files []syncserver.File) ([]syncserver.File, error) {
+	out := make([]syncserver.File, 0, len(files))
+	indexes := map[string]int{}
+	for _, f := range files {
+		if f.Scope == model.Account && strings.HasPrefix(f.SyncKey, "plugin:") {
+			if idx, ok := indexes[f.SyncKey]; ok {
+				rule, matched := adapter.Match(f.Addon)
+				if !matched {
+					continue
+				}
+				merged, _, err := adapter.MergeSavedVariables(rule.Addon, model.Account, out[idx].Content, f.Content)
+				if err != nil {
+					return nil, err
+				}
+				out[idx].Content = merged
+				h := sha256.Sum256([]byte(merged))
+				out[idx].Hash = hex.EncodeToString(h[:])
+				continue
+			}
+			indexes[f.SyncKey] = len(out)
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
 func fatal(e error) { fmt.Fprintln(os.Stderr, e); os.Exit(1) }
 
 func flushQueue(args []string) {

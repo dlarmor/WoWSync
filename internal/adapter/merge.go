@@ -42,7 +42,6 @@ var Policies = map[string]MergePolicy{
 			"presets":  true,
 			"chars":    true,
 			"realms":   true,
-			"factions": true,
 			"ui":       true,
 			"modules":  true,
 			"filters":  true,
