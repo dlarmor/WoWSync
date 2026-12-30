@@ -525,10 +525,10 @@ func watch(args []string) {
 			fmt.Fprintln(os.Stderr, "WoW appears to be running, skipping sync")
 			return
 		}
-		previous = sig
 		if e := doPush(nil); e != nil {
 			fmt.Fprintln(os.Stderr, "sync skipped:", e)
 		} else {
+			previous = sig
 			fmt.Println("sync completed")
 		}
 	}
