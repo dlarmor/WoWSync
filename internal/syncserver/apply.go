@@ -268,6 +268,9 @@ func resolveApplyContent(dst string, f File) (string, error) {
 		}
 		return f.Content, nil
 	}
+	if normalized, perr := adapter.ParseSavedVars(string(localBytes)); perr == nil && normalized.Format() == merged {
+		return string(localBytes), nil
+	}
 	return merged, nil
 }
 

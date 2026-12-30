@@ -150,6 +150,15 @@ func MergeSavedVariables(addon string, scope model.Scope, localLua, remoteLua st
 				report.SkippedFields = append(report.SkippedFields, varName+"."+key)
 				continue
 			}
+			if lv, exists := locTable.Get(key); exists {
+				if lt, ok := lv.(*LuaTable); ok {
+					if rt, ok := entry.Value.(*LuaTable); ok {
+						locTable.Set(key, mergeLuaTables(lt, rt))
+						report.AppliedFields = append(report.AppliedFields, varName+"."+key)
+						continue
+					}
+				}
+			}
 			locTable.Set(key, cloneLuaValue(entry.Value))
 			report.AppliedFields = append(report.AppliedFields, varName+"."+key)
 		}
@@ -161,6 +170,26 @@ func MergeSavedVariables(addon string, scope model.Scope, localLua, remoteLua st
 	sort.Strings(report.MigratedFields)
 	sort.Strings(report.SkippedFields)
 	return localSV.Format(), report, nil
+}
+
+func mergeLuaTables(local, remote *LuaTable) *LuaTable {
+	out := local.Clone()
+	for _, e := range remote.Entries {
+		k, ok := e.Key.(string)
+		if !ok {
+			continue
+		}
+		if lv, exists := out.Get(k); exists {
+			if lt, ok := lv.(*LuaTable); ok {
+				if rt, ok := e.Value.(*LuaTable); ok {
+					out.Set(k, mergeLuaTables(lt, rt))
+					continue
+				}
+			}
+		}
+		out.Set(k, cloneLuaValue(e.Value))
+	}
+	return out
 }
 
 func migrateLegacyFields(addon string, t *LuaTable, report *MergeReport) {
