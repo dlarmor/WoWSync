@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/dlarmor/WoWSync/internal/logging"
 	"github.com/dlarmor/WoWSync/internal/syncserver"
 	"log"
 	"net/http"
@@ -10,6 +11,11 @@ import (
 )
 
 func main() {
+	if closer, err := logging.Setup(); err != nil {
+		log.Printf("日志初始化失败: %v", err)
+	} else {
+		defer closer.Close()
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "backup":

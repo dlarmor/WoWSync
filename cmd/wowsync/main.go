@@ -7,12 +7,14 @@ import (
 	"flag"
 	"fmt"
 	"github.com/dlarmor/WoWSync/internal/adapter"
+	"github.com/dlarmor/WoWSync/internal/logging"
 	"github.com/dlarmor/WoWSync/internal/macro"
 	"github.com/dlarmor/WoWSync/internal/model"
 	"github.com/dlarmor/WoWSync/internal/scanner"
 	"github.com/dlarmor/WoWSync/internal/syncserver"
 	"github.com/dlarmor/WoWSync/internal/updater"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -39,6 +41,11 @@ func save(c config) error {
 	return os.WriteFile(cfgPath(), b, 0600)
 }
 func main() {
+	if closer, err := logging.Setup(); err != nil {
+		log.Printf("日志初始化失败: %v", err)
+	} else {
+		defer closer.Close()
+	}
 	if len(os.Args) < 2 {
 		scan(os.Args[1:])
 		return
