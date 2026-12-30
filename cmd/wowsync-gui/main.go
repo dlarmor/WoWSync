@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"github.com/dlarmor/WoWSync/internal/desktop"
 	"github.com/dlarmor/WoWSync/internal/updater"
@@ -13,6 +14,9 @@ import (
 )
 
 var version = "dev"
+
+//go:embed icon.png
+var trayIcon []byte
 
 func main() {
 	auto := flag.Bool("auto-update", true, "install stable updates on startup")
@@ -40,7 +44,8 @@ func main() {
 	}
 	go func() { log.Fatal(http.ListenAndServe(*addr, app.Handler())) }()
 	systray.Run(func() {
-		systray.SetTitle("WoWSync")
+		systray.SetIcon(trayIcon)
+		systray.SetTitle("WS")
 		systray.SetTooltip("WoWSync 同步客户端")
 		open := systray.AddMenuItem("打开 WoWSync", "打开管理页面")
 		quit := systray.AddMenuItem("退出", "退出客户端")
