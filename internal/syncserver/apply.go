@@ -134,6 +134,48 @@ func ApplyWithDeletes(root string, v Version, deleteMissing bool) (string, error
 			return snap, err
 		}
 	}
+	// Canonical plugin configurations are projected to every matching local path.
+	for _, f := range v.Files {
+		if f.SyncKey == "" || strings.HasSuffix(f.SyncKey, ":public") || !strings.Contains(f.SyncKey, ":character:") {
+			continue
+		}
+		var targets []string
+		_ = filepath.Walk(root, func(p string, info os.FileInfo, e error) error {
+			if e != nil || info == nil || info.IsDir() {
+				return e
+			}
+			rel, _ := filepath.Rel(root, p)
+			low := strings.ToLower(filepath.ToSlash(rel))
+			if !strings.Contains(low, "/realm/") || !strings.Contains(low, "/savedvariables/") || !strings.EqualFold(filepath.Base(p), f.Addon+filepath.Ext(f.Path)) {
+				return nil
+			}
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			for i, part := range parts {
+				if strings.EqualFold(part, "Realm") && i+2 < len(parts) {
+					key := "plugin:" + strings.ToLower(f.Addon) + ":character:" + parts[i+1] + ":" + parts[i+2]
+					if key == f.SyncKey {
+						targets = append(targets, rel)
+					}
+					break
+				}
+			}
+			return nil
+		})
+		for _, rel := range targets {
+			dst := filepath.Join(root, rel)
+			content, e := resolveApplyContent(dst, f)
+			if e != nil {
+				return snap, e
+			}
+			tmp := dst + ".wowsync.tmp"
+			if e = os.WriteFile(tmp, []byte(content), 0600); e != nil {
+				return snap, e
+			}
+			if e = os.Rename(tmp, dst); e != nil {
+				return snap, e
+			}
+		}
+	}
 	// Public plugin configuration is projected to every local account copy.
 	for _, f := range v.Files {
 		if f.SyncKey == "" || !strings.HasSuffix(f.SyncKey, ":public") {

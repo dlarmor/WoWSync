@@ -137,3 +137,30 @@ func TestApplyMergesOneWoWFieldLevel(t *testing.T) {
 		t.Fatalf("expected whitelisted remote profile scale=2 to be applied, got:\n%s", s)
 	}
 }
+
+func TestApplyProjectsPublicPluginConfigAcrossAccounts(t *testing.T) {
+	root := t.TempDir()
+	paths := []string{
+		"WTF/Account/A/SavedVariables/OneWoW.lua",
+		"WTF/Account/B/SavedVariables/OneWoW.lua",
+	}
+	for _, p := range paths {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("old"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := Apply(root, Version{Files: []File{{Path: paths[0], Addon: "OneWoW", Scope: "account", SyncKey: "plugin:onewow:public", Content: "new"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+		if err != nil || string(b) != "new" {
+			t.Fatalf("%s = %q, err=%v", p, b, err)
+		}
+	}
+}
