@@ -4,8 +4,10 @@ import (
 	"flag"
 	"github.com/dlarmor/WoWSync/internal/desktop"
 	"github.com/dlarmor/WoWSync/internal/updater"
+	"github.com/getlantern/systray"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
 	"runtime"
 )
@@ -36,7 +38,23 @@ func main() {
 	if !*noOpen {
 		openBrowser(url)
 	}
-	log.Fatal(http.ListenAndServe(*addr, app.Handler()))
+	go func() { log.Fatal(http.ListenAndServe(*addr, app.Handler())) }()
+	systray.Run(func() {
+		systray.SetTitle("WoWSync")
+		systray.SetTooltip("WoWSync 同步客户端")
+		open := systray.AddMenuItem("打开 WoWSync", "打开管理页面")
+		quit := systray.AddMenuItem("退出", "退出客户端")
+		go func() {
+			for range open.ClickedCh {
+				openBrowser(url)
+			}
+		}()
+		go func() {
+			<-quit.ClickedCh
+			systray.Quit()
+			os.Exit(0)
+		}()
+	}, func() {})
 }
 
 func openBrowser(url string) {
