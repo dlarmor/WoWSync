@@ -22,7 +22,6 @@ build-darwin:
 	mkdir -p $(BIN_DIR)/darwin-amd64
 	GOOS=darwin GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/darwin-amd64/wowsync ./cmd/wowsync
 	GOOS=darwin GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/darwin-amd64/wowsync-server ./cmd/wowsync-server
-	GOOS=darwin GOARCH=amd64 go build -ldflags "-X main.version=$(APP_VERSION)" -o $(BIN_DIR)/darwin-amd64/wowsync-gui ./cmd/wowsync-gui
 
 build-darwin-arm64:
 	mkdir -p $(BIN_DIR)/darwin-arm64

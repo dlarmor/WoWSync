@@ -14,7 +14,7 @@ for plat in linux-amd64 darwin-amd64 darwin-arm64 windows-amd64; do
   cp -R "$BIN_DIR/$plat/." "$stage/"
   if [[ "$plat" == darwin-* ]]; then
     mkdir -p "$stage/WoWSync.app/Contents/MacOS" "$stage/WoWSync.app/Contents/Resources"
-    mv "$stage/wowsync-gui" "$stage/WoWSync.app/Contents/MacOS/wowsync-gui"
+    if [[ -f "$stage/wowsync-gui" ]]; then mv "$stage/wowsync-gui" "$stage/WoWSync.app/Contents/MacOS/wowsync-gui"; fi
     cat > "$stage/WoWSync.app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
