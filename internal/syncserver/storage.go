@@ -12,32 +12,45 @@ type Persistence interface {
 }
 
 type storeSnapshot struct {
-	SchemaVersion int                    `json:"schemaVersion"`
-	Users         map[string]User        `json:"users"`
-	Spaces        map[string]Space       `json:"spaces"`
-	Tokens        map[string]string      `json:"tokens"`
-	TokenRecords  map[string]TokenRecord `json:"tokenRecords,omitempty"`
-	RefreshIndex  map[string]string      `json:"refreshIndex,omitempty"`
+	SchemaVersion  int                      `json:"schemaVersion"`
+	Users          map[string]User          `json:"users"`
+	Spaces         map[string]Space         `json:"spaces"`
+	Tokens         map[string]string        `json:"tokens"`
+	TokenRecords   map[string]TokenRecord   `json:"tokenRecords,omitempty"`
+	RefreshIndex   map[string]string        `json:"refreshIndex,omitempty"`
 	Devices        map[string]Device        `json:"devices,omitempty"`
 	Invites        map[string]Invite        `json:"invites,omitempty"`
 	RecoveryTokens map[string]RecoveryToken `json:"recoveryTokens,omitempty"`
 	Versions       map[string][]Version     `json:"versions,omitempty"`
-	Latest        map[string]Version     `json:"latest,omitempty"`
+	Latest         map[string]Version       `json:"latest,omitempty"`
 }
 
 func snapshotFromStore(s *Store) storeSnapshot {
+	versions := make(map[string][]Version, len(s.versions))
+	for space, list := range s.versions {
+		versions[space] = make([]Version, len(list))
+		for i, v := range list {
+			v.Files = append([]File(nil), v.Files...)
+			versions[space][i] = v
+		}
+	}
+	latest := make(map[string]Version, len(s.latest))
+	for space, v := range s.latest {
+		v.Files = append([]File(nil), v.Files...)
+		latest[space] = v
+	}
 	return storeSnapshot{
-		SchemaVersion: CurrentSchemaVersion,
-		Users:         s.Users,
-		Spaces:        s.Spaces,
-		Tokens:        s.Tokens,
-		TokenRecords:  s.TokenRecords,
-		RefreshIndex:  s.RefreshIndex,
+		SchemaVersion:  CurrentSchemaVersion,
+		Users:          s.Users,
+		Spaces:         s.Spaces,
+		Tokens:         s.Tokens,
+		TokenRecords:   s.TokenRecords,
+		RefreshIndex:   s.RefreshIndex,
 		Devices:        s.Devices,
 		Invites:        s.Invites,
 		RecoveryTokens: s.RecoveryTokens,
-		Versions:       s.versions,
-		Latest:        s.latest,
+		Versions:       versions,
+		Latest:         latest,
 	}
 }
 
